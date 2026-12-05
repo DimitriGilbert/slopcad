@@ -483,10 +483,10 @@ describe("the native format with the studies section (v11)", () => {
     expect(validated.issues).toEqual([]);
   });
 
-  it("migrates v10-stamped content through the identity step to v11", () => {
+  it("migrates v10-stamped content through the identity step to v12", () => {
     const native = nativeWithStudyHistory();
     const text = stringifyNativeCadDocument(serializeNativeCadDocument(native));
-    expect(readNativeFormatVersion(JSON.parse(text))).toBe(11);
+    expect(readNativeFormatVersion(JSON.parse(text))).toBe(12);
     const asV10 = {
       ...(JSON.parse(text) as Record<string, unknown>),
       formatVersion: 10,
@@ -495,14 +495,14 @@ describe("the native format with the studies section (v11)", () => {
       migrateNativeCadDocument(asV10),
       "the migration",
     );
-    expect(readNativeFormatVersion(migrated)).toBe(11);
+    expect(readNativeFormatVersion(migrated)).toBe(12);
     // Identity: nothing but the stamp changed.
     const migratedRecord = migrated as Record<string, unknown>;
     const expected = JSON.parse(text) as Record<string, unknown>;
     const { formatVersion: migratedStamp, ...migratedContent } = migratedRecord;
     const { formatVersion: expectedStamp, ...expectedContent } = expected;
-    expect(migratedStamp).toBe(11);
-    expect(expectedStamp).toBe(11);
+    expect(migratedStamp).toBe(12);
+    expect(expectedStamp).toBe(12);
     expect(migratedContent).toEqual(expectedContent);
   });
 

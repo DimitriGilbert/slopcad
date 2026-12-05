@@ -4,7 +4,8 @@
  * closes the cycle — stays closed through a gravity swing (the loop
  * residual under the closure tolerance every step), reports the loop
  * joint's multiplier reaction, conserves the audit to integrator order,
- * and declines loudly when the loop cannot close.
+ * and honestly accepts a consistently-authored offset rest (the
+ * zero-station convention the rows share with the mate solver).
  */
 
 import { describe, expect, it } from "vitest";
@@ -69,12 +70,16 @@ describe("loop closure (the four-bar)", () => {
     expect(coarse.drift).toBeLessThan(0.3);
   });
 
-  it("declines a loop that cannot close at the initial placement", () => {
+  it("marches a loop pin offset along its own axis — the rest convention, honestly", () => {
     const build = fourBarBuild();
-    // Lift the closing pin 0.5 m out of the plane: the planar mechanism
-    // can never carry it back onto the rocker's tip circle (the loop
-    // rows hold a permanent z residual).
-    const broken = {
+    // Lift the closing pin 0.5 m along the pin axis (z). Under the
+    // zero-station convention the rows share with the mate solver, the
+    // authored pose IS the rest: the rigid weld preserves the axial
+    // offset under motion and a revolute loop's manifold is blind to
+    // it ({T(o)·Rot(ẑ,θ)·B} keeps B's along-axis offset for every θ) —
+    // this is a consistently-authored mechanism, so it builds and
+    // marches rather than declining.
+    const offset = {
       ...build,
       occurrences: build.occurrences.map((occurrence) =>
         occurrence.id === "pinE"
@@ -92,10 +97,13 @@ describe("loop closure (the four-bar)", () => {
           : occurrence,
       ),
     };
-    const result = createReferenceDynamicsEngine().build(broken);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.code).toBe("sim/loop-unresolved");
+    const system = createReferenceDynamicsEngine().build(offset);
+    expect(system.ok).toBe(true);
+    if (!system.ok) return;
+    const stepped = system.value.step({ timeStepS: 5e-4 });
+    expect(stepped.ok).toBe(true);
+    if (!stepped.ok) return;
+    expect(stepped.value.solver.loopResidual).toBeLessThan(1e-8);
   });
 
   it("declines friction fields on a closing joint (never silently dropped)", () => {

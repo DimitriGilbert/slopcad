@@ -22,6 +22,7 @@
  */
 
 import {
+  type JointId,
   type MotorId,
   parseMotorId,
   type SimScenarioDraft,
@@ -138,9 +139,14 @@ export function dynamicsScenarioFields(
   ];
 }
 
-/** Maps the form's values onto the document's scenario draft. */
+/**
+ * Maps the form's values onto the document's scenario draft. The motor
+ * joint defaults to the slider demo's crank joint; a hosting document
+ * with its own drive joint (the 2-stroke engine demo) passes its own.
+ */
 export function dynamicsScenarioDraftOf(
   values: DynamicsScenarioValues,
+  motorJointId: JointId = SLIDER_JOINT_IDS.crank,
 ): SimScenarioDraft {
   // The motor selection crosses as a branded id: the form's string is
   // shape-checked here (the select only offers document ids) and the
@@ -171,7 +177,7 @@ export function dynamicsScenarioDraftOf(
     timeStepS: values.timeStepS,
     durationS: values.durationS,
     sampleIntervalS: values.sampleIntervalS,
-    motorJointId: SLIDER_JOINT_IDS.crank,
+    motorJointId,
     ...(values.provider === "reference" ? {} : { provider: values.provider }),
   };
   return {
@@ -199,19 +205,25 @@ export function DynamicsScenarioForm({
   motorOptions,
   onSubmitScenario,
   submitLabel = "Save scenario",
+  motorJointId = SLIDER_JOINT_IDS.crank,
+  defaultValues = DYNAMICS_FORM_DEFAULT_VALUES,
 }: {
   /** The document's motor records, as select options. */
   readonly motorOptions: readonly DynamicsMotorOption[];
   readonly onSubmitScenario: (draft: SimScenarioDraft) => void | Promise<void>;
   readonly submitLabel?: string;
+  /** The joint the selected motor rides (the demo document's drive joint). */
+  readonly motorJointId?: JointId;
+  /** The form's boot values (the hosting demo's march). */
+  readonly defaultValues?: DynamicsScenarioValues;
 }): ReactElement {
   const form = useFormedible<DynamicsScenarioValues>({
     schema: dynamicsScenarioSchema,
     fields: dynamicsScenarioFields(motorOptions),
     formOptions: {
-      defaultValues: DYNAMICS_FORM_DEFAULT_VALUES,
+      defaultValues,
       onSubmit: async ({ value }) => {
-        await onSubmitScenario(dynamicsScenarioDraftOf(value));
+        await onSubmitScenario(dynamicsScenarioDraftOf(value, motorJointId));
       },
     },
     resetOnSubmitSuccess: false,

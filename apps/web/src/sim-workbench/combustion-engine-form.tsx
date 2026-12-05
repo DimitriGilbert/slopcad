@@ -376,15 +376,18 @@ export function combustionEngineDraftOf(
 export function CombustionEngineForm({
   onSubmitScenario,
   submitLabel = "Save engine scenario",
+  defaultValues = COMBUSTION_ENGINE_DEFAULT_VALUES,
 }: {
   readonly onSubmitScenario: (draft: SimScenarioDraft) => void | Promise<void>;
   readonly submitLabel?: string;
+  /** The form's boot values (the hosting demo's engine stance). */
+  readonly defaultValues?: CombustionEngineValues;
 }): ReactElement {
   const form = useFormedible<CombustionEngineValues>({
     schema: combustionEngineSchema,
     fields: combustionEngineFields,
     formOptions: {
-      defaultValues: COMBUSTION_ENGINE_DEFAULT_VALUES,
+      defaultValues,
       onSubmit: async ({ value }) => {
         await onSubmitScenario(combustionEngineDraftOf(value));
       },

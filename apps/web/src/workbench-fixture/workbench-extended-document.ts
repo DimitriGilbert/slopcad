@@ -9,10 +9,17 @@
  *
  * The executor stand-in is the documented seam: nothing executes document
  * features into solids yet, so the executor decides per feature from the
- * document's own data. The translate feature fails — with a real,
- * registry-coded diagnostic located at the feature — when any of its
- * translation-component parameters holds a negative length; every other
- * feature rebuilds successfully.
+ * document's own data. The fixture plate's DISPLAY translate — the
+ * in-place data-only translate of the seeded chain — fails with a real,
+ * registry-coded diagnostic located at the feature when any of its
+ * translation-component parameters holds a negative length (the
+ * fixture's pinned forced failure). A MOVE-BODY translate — the kernel
+ * bridge's layout: a feature/body input, the x/y/z triple (optionally the
+ * axis/angle pair), and a NEW output body — is never refused here:
+ * signed translations are legal on the real path (the kernel bridge
+ * passes them to `kernel.transform` and the worker's move-body scene
+ * re-executes them), so gating them would manufacture a failure the
+ * document does not have. Every other feature rebuilds successfully.
  */
 
 import {
@@ -32,6 +39,7 @@ import {
 } from "@slopcad/cad-react";
 
 import { PLATE_HOLE_DIAMETER_DEFAULT_MM } from "../worker-fixture/plate-scene";
+import { isMoveBodyFeature } from "../cad-workbench/extrude";
 
 /** The extended document's expression-driven parameter id (stable across boots). */
 const VOLUME_HINT_PARAMETER = createParameterId("param_volume_hint");
@@ -75,6 +83,10 @@ function executeWorkbenchFeature(
   document: CadDocument,
 ): FeatureExecutionOutcome {
   if (feature.kind !== "translate") return { ok: true };
+  // A move-body translate answers to the kernel path — signed offsets are
+  // legal there — so the fixture's forced failure applies only to the
+  // seeded display translate (the in-place data-only kind).
+  if (isMoveBodyFeature(document, feature)) return { ok: true };
   const negative: string[] = [];
   for (const ref of feature.inputs) {
     if (ref.kind !== "parameter") continue;

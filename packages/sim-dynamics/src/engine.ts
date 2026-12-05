@@ -301,9 +301,21 @@ function buildReferenceSystem(
     }
     const base = bodyIndexOf.get(wire.baseId);
     const moved = bodyIndexOf.get(wire.movedId);
-    if (base === undefined || moved === undefined) {
+    const baseBody = base === undefined ? undefined : mechanism.bodies[base];
+    const movedBody = moved === undefined ? undefined : mechanism.bodies[moved];
+    if (
+      base === undefined ||
+      moved === undefined ||
+      baseBody === undefined ||
+      movedBody === undefined
+    ) {
       throw new Error("Unreachable: the door validated loop endpoints.");
     }
+    // The closing joint's rest transform `C0` — the same
+    // initial-placements capture the tree joints' `B` rides: the loop
+    // rows measure the joint-frame error against it (the mate solver's
+    // zero-station convention, verbatim).
+    const baseRt = transposeMat3(baseBody.initialR);
     return {
       constraint: {
         id: wire.id,
@@ -312,6 +324,11 @@ function buildReferenceSystem(
         movedBodyIndex: moved,
         origin: wire.origin ?? ZERO3,
         axis: wire.axis,
+        restRotation: mulMat3(baseRt, movedBody.initialR),
+        restTranslation: mulMat3Vec(
+          baseRt,
+          sub3(movedBody.initialT, baseBody.initialT),
+        ),
         layout: wire.layout,
       } satisfies LoopJointConstraint,
       wireIndex,
@@ -383,7 +400,10 @@ function buildReferenceSystem(
   }
   system.warmVelocities = [...system.qd];
 
-  // --- The initial loop closure: project once; decline if it cannot hold.
+  // --- The initial loop closure: under the rest convention the initial
+  // pose is closed by construction (each loop's rest IS the initial
+  // relative pose) — the projection still runs once as the honest
+  // safeguard against round-off drift and any future rest source.
   system.warmMultipliers = new Array<number>(countLoopRows(system)).fill(0);
   if (loops.length > 0) {
     const initialRows = allLoopRows(system, system.q);

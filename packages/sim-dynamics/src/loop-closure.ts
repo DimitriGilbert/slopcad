@@ -18,6 +18,13 @@
  *   VERBATIM in SI (per kind: exactly the 6-minus-granted-DOF rows; a
  *   granted DOF produces no row, so the rows vanish for EVERY
  *   configuration the joint allows — they measure only violation).
+ *   The zero-station convention is the chain convention's: the rows
+ *   measure the joint-frame error transform
+ *   `F = T(−o) ∘ C ∘ C0⁻¹ ∘ T(o)` — `C` the current relative pose
+ *   (base-local), `C0` the rest the initial placements captured —
+ *   against the kind's `Free(q)` family, never a "moved ẑ ∥ axis"
+ *   pose a body authored with any other local orientation cannot
+ *   reach (the mate solver's pinned convention, restated).
  * - VELOCITY level: the rows' finite-difference Jacobian enters the
  *   step's cone solve as equality rows with a Baumgarte target
  *   (−(β/dt)·r), so the constraint impulses (the loop's reaction
@@ -44,8 +51,10 @@ import {
   add3,
   cross3,
   type Mat3,
+  mulMat3,
   mulMat3Vec,
   sub3,
+  transposeMat3,
   type Vec3,
 } from "./spatial";
 
@@ -74,6 +83,15 @@ export interface LoopJointConstraint {
   readonly origin: Vec3;
   /** The unit axis, base-local (undefined for ball; the base's local z for rigid). */
   readonly axis: Vec3 | undefined;
+  /**
+   * The moved body's rest transform relative to the base's frame —
+   * `R_base0ᵀ · R_moved0` and `R_base0ᵀ · (t_moved0 − t_base0)`, both
+   * base-local (rotation, metres) — the zero station the chain
+   * convention captures from the initial placements (`C0` of the row
+   * algebra; the mate solver carries the identical convention).
+   */
+  readonly restRotation: Mat3;
+  readonly restTranslation: Vec3;
   readonly layout: JointDofLayout;
 }
 
@@ -102,28 +120,40 @@ export function loopRowsAndDuals(
   readonly rows: readonly number[];
   readonly duals: readonly LoopRowDual[];
 } {
-  const frameOrigin = constraint.origin;
-  const frameAxisLocal = constraint.axis ?? [0, 0, 1];
-  const worldAxis = mulMat3Vec(base.r, frameAxisLocal);
-  const worldOrigin = add3(base.t, mulMat3Vec(base.r, frameOrigin));
-  const movedZ = mulMat3Vec(moved.r, [0, 0, 1]);
-  const movedX = mulMat3Vec(moved.r, [1, 0, 0]);
-  const [e1, e2] = auxiliaryBasis(worldAxis);
-  const delta = sub3(moved.t, worldOrigin);
-  const tilt = cross3(worldAxis, movedZ);
+  const origin = constraint.origin;
+  const axis = constraint.axis ?? [0, 0, 1];
+  const baseRt = transposeMat3(base.r);
+  // C = W_base⁻¹ ∘ W_moved — the relative pose, base-local.
+  const relativeR = mulMat3(baseRt, moved.r);
+  const relativeT = mulMat3Vec(baseRt, sub3(moved.t, base.t));
+  // E = C ∘ C0⁻¹, then F = T(−o) ∘ E ∘ T(o) — the joint-frame error the
+  // kind's Free(q) family must reproduce (the mate solver's rows).
+  const errorR = mulMat3(relativeR, transposeMat3(constraint.restRotation));
+  const errorT = sub3(
+    relativeT,
+    mulMat3Vec(errorR, constraint.restTranslation),
+  );
+  const fT = sub3(add3(errorT, mulMat3Vec(errorR, origin)), origin);
+  const [e1, e2] = auxiliaryBasis(axis);
+  const tilt = cross3(axis, mulMat3Vec(errorR, axis));
+  const roll = dot(mulMat3Vec(errorR, e1), e2);
   const rows: number[] = [];
   const duals: LoopRowDual[] = [];
+  // Row directions are base-local; the reaction wrench reports them in
+  // world through the base's orientation.
+  const worldDirection = (direction: Vec3): Vec3 =>
+    mulMat3Vec(base.r, direction);
   const pushLinear = (direction: Vec3): void => {
-    rows.push(dot(direction, delta));
-    duals.push({ type: "force", direction });
+    rows.push(dot(direction, fT));
+    duals.push({ type: "force", direction: worldDirection(direction) });
   };
   const pushTilt = (direction: Vec3): void => {
     rows.push(dot(direction, tilt));
-    duals.push({ type: "torque", direction });
+    duals.push({ type: "torque", direction: worldDirection(direction) });
   };
   const pushRoll = (): void => {
-    rows.push(dot(e1, movedX));
-    duals.push({ type: "torque", direction: worldAxis });
+    rows.push(roll);
+    duals.push({ type: "torque", direction: worldDirection(axis) });
   };
   switch (constraint.kind) {
     case "rigid":
@@ -137,7 +167,7 @@ export function loopRowsAndDuals(
     case "revolute":
       pushLinear(e1);
       pushLinear(e2);
-      pushLinear(worldAxis);
+      pushLinear(axis);
       pushTilt(e1);
       pushTilt(e2);
       break;
@@ -155,7 +185,7 @@ export function loopRowsAndDuals(
       pushTilt(e2);
       break;
     case "planar":
-      pushLinear(worldAxis);
+      pushLinear(axis);
       pushTilt(e1);
       pushTilt(e2);
       break;

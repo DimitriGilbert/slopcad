@@ -184,7 +184,13 @@ describe("mate solver", () => {
     ).toEqual({ rotational: 1, translational: 0 });
   });
 
-  it("pulls an off-station joint onto its zero station", () => {
+  it("holds a slider joint's authored rest pose — the child is not dragged to a z-aligned frame", () => {
+    // The zero-station convention: a joint record carries no child-side
+    // frame, so the moved occurrence's AUTHORED pose is the rest (the
+    // chain convention's `B` — the dynamics door derives it from the
+    // same initial placements). The retired convention demanded the
+    // moved ẑ ∥ joint axis and reported residual 1.0 here (the axis is
+    // x̂; the child's local z is its pin axis, ⊥ the slide).
     const result = solveAssemblyMates({
       occurrences: [OCC_A, OCC_B],
       grounded: [OCC_A],
@@ -192,33 +198,145 @@ describe("mate solver", () => {
       joints: [
         {
           id: JNT_SLIDER,
-          name: "Slide",
+          name: "Piston line",
           kind: "slider",
           baseOccurrenceId: OCC_A,
           occurrenceId: OCC_B,
-          frame: { origin: [0, 0, 0], axis: [0, 0, 2] },
+          frame: { origin: [80, 0, 0], axis: [1, 0, 0] },
         },
       ],
       initial: new Map([
         [OCC_A, IDENTITY],
-        // Off station: 3 sideways and a tilt.
-        [OCC_B, translate(3, 0, 0)],
+        [OCC_B, translate(80, 0, 0)],
       ]),
       anchors: new Map(),
     });
     expect(result.status).toBe("underConstrained");
     expect(result.residual).toBeLessThanOrEqual(MATE_RESIDUAL_TOLERANCE);
+    expect(result.dof).toBe(1);
     const solved = result.transforms.get(OCC_B);
     expect(solved).toBeDefined();
     if (solved === undefined) return;
-    // The zero station anchors the moved origin at the joint frame origin
-    // and its z along the axis; the slide direction stays free.
+    // The authored pose is the zero station: already converged, nothing
+    // moved — the slide DOF rides the axis FROM it.
+    expect(transformPlacementPoint(solved, [0, 0, 0])).toEqual([80, 0, 0]);
+  });
+
+  it("solves a slider-crank's joint network at its authored configuration", () => {
+    // The mechanism shape both sim demos pin: base grounded; crank on a
+    // z revolute at the origin; rod on a z revolute at the crank pin;
+    // piston on an x slider along the centreline; the wrist pin
+    // (rod↔piston revolute) closing the loop. Planar 1-DOF by Grübler —
+    // and every body authored with the pin axis as its local z, so the
+    // retired tilt convention could never close the x̂ slider row.
+    const CRANK = createOccurrenceId("occ_sc_crank");
+    const ROD = createOccurrenceId("occ_sc_rod");
+    const PISTON = createOccurrenceId("occ_sc_piston");
+    const result = solveAssemblyMates({
+      occurrences: [OCC_A, CRANK, ROD, PISTON],
+      grounded: [OCC_A],
+      mates: [],
+      joints: [
+        {
+          id: createJointId("jnt_sc_crank"),
+          name: "Crank main bearing",
+          kind: "revolute",
+          baseOccurrenceId: OCC_A,
+          occurrenceId: CRANK,
+          frame: { origin: [0, 0, 0], axis: [0, 0, 1] },
+        },
+        {
+          id: createJointId("jnt_sc_conrod"),
+          name: "Crank pin",
+          kind: "revolute",
+          baseOccurrenceId: CRANK,
+          occurrenceId: ROD,
+          frame: { origin: [30, 0, 0], axis: [0, 0, 1] },
+        },
+        {
+          id: JNT_SLIDER,
+          name: "Piston line",
+          kind: "slider",
+          baseOccurrenceId: OCC_A,
+          occurrenceId: PISTON,
+          frame: { origin: [110, 0, 0], axis: [1, 0, 0] },
+        },
+        {
+          id: createJointId("jnt_sc_wrist"),
+          name: "Wrist pin",
+          kind: "revolute",
+          baseOccurrenceId: ROD,
+          occurrenceId: PISTON,
+          frame: { origin: [80, 0, 0], axis: [0, 0, 1] },
+        },
+      ],
+      initial: new Map([
+        [OCC_A, IDENTITY],
+        [CRANK, IDENTITY],
+        [ROD, translate(30, 0, 0)],
+        [PISTON, translate(110, 0, 0)],
+      ]),
+      anchors: new Map(),
+    });
+    expect(result.status).not.toBe("conflicting");
+    expect(result.residual).toBeLessThanOrEqual(MATE_RESIDUAL_TOLERANCE);
+    // The wrist pin closes a SPATIALLY-REDUNDANT loop (the classic
+    // planar slider-crank): the mechanism's true mobility is 1, and the
+    // Jacobian's normal-matrix rank reads 17 or 18 at the pinned
+    // tolerance depending on the FD conditioning of the redundant rows
+    // — either way at most one DOF, and no spurious conflict.
+    expect(result.dof).toBeLessThanOrEqual(1);
+  });
+
+  it("flags a mate that drags a joint's child off the granted manifold", () => {
+    // A slider joint pins every relative motion except the slide: a
+    // coincident point mate demanding a perpendicular offset cannot
+    // hold with it — the joint rows fight the mate rows to a
+    // least-squares stall above tolerance (the conflicting
+    // diagnostic, not a fabricated pose).
+    const result = solveAssemblyMates({
+      occurrences: [OCC_A, OCC_B],
+      grounded: [OCC_A],
+      mates: [
+        {
+          id: MAT_FLUSH,
+          name: "Off-axis pin",
+          kind: "coincident",
+          first: { occurrenceId: OCC_A, referenceId: REF_A },
+          second: { occurrenceId: OCC_B, referenceId: REF_B },
+        },
+      ],
+      joints: [
+        {
+          id: JNT_SLIDER,
+          name: "Piston line",
+          kind: "slider",
+          baseOccurrenceId: OCC_A,
+          occurrenceId: OCC_B,
+          frame: { origin: [80, 0, 0], axis: [1, 0, 0] },
+        },
+      ],
+      initial: new Map([
+        [OCC_A, IDENTITY],
+        [OCC_B, translate(80, 0, 0)],
+      ]),
+      anchors: new Map([
+        [
+          MAT_FLUSH,
+          {
+            first: { kind: "point", transform: translate(80, 5, 0) },
+            second: { kind: "point", transform: IDENTITY },
+          },
+        ],
+      ]),
+    });
+    expect(result.status).toBe("conflicting");
     expect(
-      Math.abs(transformPlacementPoint(solved, [0, 0, 0])[0]),
-    ).toBeLessThan(1e-6);
-    expect(
-      Math.abs(transformPlacementPoint(solved, [0, 0, 0])[1]),
-    ).toBeLessThan(1e-6);
+      result.diagnostics.some(
+        (diagnostic) =>
+          diagnostic.code === ASSEMBLY_SOLVE_DIAGNOSTIC_CODES.conflicting,
+      ),
+    ).toBe(true);
   });
 
   it("reports conflicting mates structurally", () => {

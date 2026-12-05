@@ -89,6 +89,13 @@ export const PARAMETER_ERROR_CODES = {
   unknownIdentifier: "parameter/unknown-identifier",
   /** Installing an expression would close a reference cycle. */
   cycle: "parameter/cycle",
+  /**
+   * The freshly installed expression cannot produce a value at the
+   * collection's current values (a dimension mismatch, a division by
+   * zero, an unsatisfiable function) — the write is refused rather than
+   * installed with a silently stale cache.
+   */
+  evaluationFailed: "parameter/evaluation-failed",
 } as const;
 
 export type ParameterErrorCode =

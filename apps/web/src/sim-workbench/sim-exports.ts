@@ -14,10 +14,24 @@ import {
   exportSimHistoryCsv,
 } from "@slopcad/sim-core";
 
+import { engineWavOf, type EngineWavOptions } from "./engine-wav";
+
 /** One exported file: its deterministic filename and text content. */
 export interface SimExportFile {
   readonly filename: string;
   readonly text: string;
+}
+
+/**
+ * One exported BINARY file (the engine sound's WAV): its deterministic
+ * filename, the encoded bytes, and the MIME type the download blob
+ * declares — the text {@link SimExportFile}'s sibling for the formats
+ * a string cannot carry.
+ */
+export interface SimExportBinaryFile {
+  readonly filename: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly mimeType: string;
 }
 
 /**
@@ -198,11 +212,41 @@ export function exportSimResultSummaryCsv(result: SimResult): string | null {
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * Exports one combustion run's ENGINE SOUND as a deterministic WAV file
+ * (the audio render, law S7): the stored `crank-angle`/`pressure` trace
+ * through {@link engineWavOf} — the closed-portion pulse plus its
+ * synthesized blowdown tail, looped at the firing rate — named
+ * `<scenario>-engine.wav` and typed `audio/wav` for the download blob.
+ * Returns `null` when the run carries no pressure trace (nothing to
+ * render — never a fabricated clip).
+ */
+export function exportSimResultCombustionWav(
+  result: SimResult,
+  opts: EngineWavOptions,
+): SimExportBinaryFile | null {
+  const bytes = engineWavOf(result, opts);
+  if (bytes === null) return null;
+  const stem = filenameStem(result.summary.scenarioSnapshotHash);
+  return {
+    filename: `${stem}-engine.wav`,
+    bytes,
+    mimeType: "audio/wav",
+  };
+}
+
 /** Triggers a browser download of the exported files (best-effort UI sugar). */
-export function downloadSimExportFiles(files: readonly SimExportFile[]): void {
+export function downloadSimExportFiles(
+  files: readonly (SimExportFile | SimExportBinaryFile)[],
+): void {
   for (const file of files) {
+    // The binary branch: a `bytes` file downloads its own encoded
+    // payload under its declared MIME type (the WAV's audio/wav);
+    // everything else stays the text export's plain blob.
     const url = URL.createObjectURL(
-      new Blob([file.text], { type: "text/plain" }),
+      "bytes" in file
+        ? new Blob([file.bytes], { type: file.mimeType })
+        : new Blob([file.text], { type: "text/plain" }),
     );
     const anchor = document.createElement("a");
     anchor.href = url;

@@ -160,6 +160,28 @@ export function formatCadCommand(command: CadCommand): string {
       return `Update study ${String(command.id)}`;
     case "study.delete":
       return `Delete study ${String(command.id)}`;
+    case "sketch.update":
+      return `Update sketch ${String(command.id)}`;
+    case "sketch.delete":
+      return `Delete sketch ${String(command.id)}`;
+    case "occurrence.create":
+      return `Create occurrence "${command.name}" (${command.source.kind} source)`;
+    case "occurrence.update":
+      return `Update occurrence ${String(command.id)}`;
+    case "occurrence.delete":
+      return `Delete occurrence ${String(command.id)}`;
+    case "mate.create":
+      return `Create ${command.kind} mate "${command.name}"`;
+    case "mate.update":
+      return `Update mate ${String(command.id)}`;
+    case "mate.delete":
+      return `Delete mate ${String(command.id)}`;
+    case "joint.create":
+      return `Create ${command.kind} joint "${command.name}"`;
+    case "joint.update":
+      return `Update joint ${String(command.id)}`;
+    case "joint.delete":
+      return `Delete joint ${String(command.id)}`;
     default: {
       // Exhaustiveness: a future command type must extend the summaries.
       const exhaustive: never = command;

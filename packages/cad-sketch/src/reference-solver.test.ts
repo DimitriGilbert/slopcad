@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { angle, length } from "@slopcad/cad-core";
+import { angle, length, type ParameterId } from "@slopcad/cad-core";
 import type {
   SketchEntity,
   SketchSolveResult,
@@ -54,6 +54,7 @@ import {
   createTangentConstraint,
   createVerticalConstraint,
   pointTarget,
+  resolveSketchDimensionBindings,
   serializeSketch,
   solvedEntityParametersById,
 } from "./index";
@@ -1352,6 +1353,71 @@ describe("reference solver — phase 36 entity and constraint battery", () => {
     }
     expect(secondSolved.x1 - firstSolved.x1).toBeCloseTo(-12, 9);
     expect(secondSolved.y1 - firstSolved.y1).toBeCloseTo(8, 9);
+  });
+
+  it("distanceX/distanceY on a circle's center drive it — under every selector", () => {
+    // The regression the live WebMCP surface proved: a circle whose center
+    // carries a signed axis separation used to refuse "start"/"end" at
+    // reference validation (after the wire surface had already stored the
+    // payload verbatim), so the whole sketch refused to resolve and the
+    // bound dimension was silently ignored. Every selector on a circle
+    // resolves to its single offered point — the center — and all three
+    // must drive the geometry.
+    for (const point of ["center", "start", "end"] as const) {
+      const anchor = createPointEntity(
+        eid("skent_anchor"),
+        { x: 0, y: 0 },
+        { fixed: true, construction: true },
+      );
+      const circle = createCircleEntity(eid("skent_c"), { x: 2, y: 10 }, 5);
+      const result = solver.solve(
+        [anchor, circle],
+        [
+          createDistanceYConstraint(
+            cid("dy"),
+            pointTarget(anchor.id, "center"),
+            pointTarget(circle.id, point),
+            length(30),
+          ),
+        ],
+      );
+      expect(result.status, `circle.${point}`).toBe("under-constrained");
+      if (result.status === "failed") continue;
+      expect(solvedCircle(result, "skent_c").cy, `circle.${point}`).toBeCloseTo(
+        30,
+        9,
+      );
+      expect(solvedCircle(result, "skent_c").radius).toBeCloseTo(5, 9);
+    }
+  });
+
+  it("a circle-center distanceX re-drives under a bound parameter's edits", () => {
+    // The bound-resolution half of the reported scenario: the constraint's
+    // effective value resolves from the caller's parameter environment, so
+    // re-solving against a changed environment must move the circle.
+    const anchor = createPointEntity(
+      eid("skent_anchor"),
+      { x: 0, y: 0 },
+      { fixed: true, construction: true },
+    );
+    const circle = createCircleEntity(eid("skent_c"), { x: 20, y: 0 }, 5);
+    const constraint = createDistanceXConstraint(
+      cid("dx"),
+      pointTarget(anchor.id, "center"),
+      pointTarget(circle.id, "center"),
+      length(20),
+    );
+    for (const target of [20, 30]) {
+      const resolution = resolveSketchDimensionBindings(
+        [{ ...constraint, parameterId: "param_crank" as ParameterId }],
+        () => ({ value: length(target) }),
+      );
+      if (!resolution.ok) throw new Error(resolution.error.message);
+      const result = solver.solve([anchor, circle], resolution.value);
+      expect(result.status).toBe("under-constrained");
+      if (result.status === "failed") continue;
+      expect(solvedCircle(result, "skent_c").cx).toBeCloseTo(target, 9);
+    }
   });
 
   it("declines out-of-scope spline constraint systems structurally", () => {

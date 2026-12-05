@@ -2219,6 +2219,63 @@ export function removeDocumentSketch(
   );
 }
 
+/** Authored fields {@link updateDocumentSketch} may change; absent = unchanged. */
+export interface DocumentSketchUpdate {
+  readonly name?: string;
+  readonly sketch?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Updates one sketch record's authored fields — the name, the payload, or
+ * both — with every changed field re-validated exactly as
+ * {@link addDocumentSketch} validates it (the body.update partial-update
+ * discipline): only the carried fields move, so a rename keeps the stored
+ * payload and a payload replace keeps the name. An unknown id is the
+ * structured not-found refusal; a payload replace is legal even while a
+ * feature consumes the sketch — the consuming feature re-derives the new
+ * profile at the next regeneration, exactly like an in-panel sketch edit.
+ */
+export function updateDocumentSketch(
+  document: CadDocument,
+  id: SketchDocumentId,
+  update: DocumentSketchUpdate,
+): ParseResult<CadDocument, DocumentError> {
+  const existing = getDocumentSketch(document, id);
+  if (existing === undefined) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.notFound,
+        `No sketch with id "${id}" exists in document "${document.id}".`,
+        id,
+      ),
+    );
+  }
+  let name = existing.name;
+  if (update.name !== undefined) {
+    const checked = validateSketchName(update.name);
+    if (!checked.ok) return checked;
+    name = checked.value;
+  }
+  let sketch = existing.sketch;
+  if (update.sketch !== undefined) {
+    const checked = validateSketchPayload(update.sketch);
+    if (!checked.ok) return checked;
+    sketch = frozenSketchPayload(checked.value);
+  }
+  return ok(
+    Object.freeze({
+      ...document,
+      sketches: Object.freeze(
+        document.sketches.map((record) =>
+          record.id === id
+            ? Object.freeze({ ...record, name, sketch })
+            : record,
+        ),
+      ),
+    }),
+  );
+}
+
 /** A reference name shares the body name rules (1-64 characters). */
 function validateReferenceName(
   name: unknown,
@@ -3248,6 +3305,154 @@ export function removeMate(
   );
 }
 
+/** Authored fields {@link updateMate} may change; absent = unchanged. */
+export interface MateUpdate {
+  readonly name?: string;
+  readonly kind?: MateKind;
+  readonly first?: MateEndpoint;
+  readonly second?: MateEndpoint;
+  /**
+   * The kind's parameter (mm for `distance`, degrees for `angle`);
+   * `null` clears a stored value — legal only when the merged kind takes
+   * none, re-validated like {@link addMate}'s.
+   */
+  readonly value?: number | null;
+}
+
+/**
+ * Updates one mate's authored fields (name, kind, endpoints, value) —
+ * the body.update partial-update discipline: only the carried fields
+ * move, and the MERGED record must still satisfy every {@link addMate}
+ * rule (endpoints exist, address different occurrences, and the value is
+ * present exactly for the value-bearing kinds). An unknown id is the
+ * structured not-found refusal.
+ */
+export function updateMate(
+  document: CadDocument,
+  id: MateId,
+  update: MateUpdate,
+): ParseResult<CadDocument, DocumentError> {
+  const existing = document.mates.find((mate) => mate.id === id);
+  if (existing === undefined) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.notFound,
+        `No mate ${String(id)} exists in this document.`,
+        id,
+      ),
+    );
+  }
+  const merged = {
+    name: update.name ?? existing.name,
+    kind: update.kind ?? existing.kind,
+    first: update.first ?? existing.first,
+    second: update.second ?? existing.second,
+    value: update.value === null ? undefined : (update.value ?? existing.value),
+  };
+  if (merged.name.length === 0 || merged.name.length > 64) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.mateInvalid,
+        "A mate name must be a string of 1-64 characters.",
+        merged.name,
+      ),
+    );
+  }
+  for (const endpoint of [merged.first, merged.second]) {
+    if (
+      !document.occurrences.some(
+        (occurrence) => occurrence.id === endpoint.occurrenceId,
+      )
+    ) {
+      return fail(
+        docError(
+          DOCUMENT_ERROR_CODES.mateInvalid,
+          `A mate endpoint addresses occurrence ${String(endpoint.occurrenceId)}, which does not exist in this document.`,
+          endpoint,
+        ),
+      );
+    }
+    if (
+      !document.references.some(
+        (reference) => reference.id === endpoint.referenceId,
+      )
+    ) {
+      return fail(
+        docError(
+          DOCUMENT_ERROR_CODES.mateInvalid,
+          `A mate endpoint's reference ${String(endpoint.referenceId)} does not exist in this document; mint the persistent reference first.`,
+          endpoint,
+        ),
+      );
+    }
+  }
+  if (merged.first.occurrenceId === merged.second.occurrenceId) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.mateInvalid,
+        "A mate's two endpoints must address different occurrences: an occurrence cannot be constrained to itself.",
+        merged,
+      ),
+    );
+  }
+  const unit = MATE_VALUE_UNITS[merged.kind];
+  if (unit === undefined) {
+    if (merged.value !== undefined) {
+      return fail(
+        docError(
+          DOCUMENT_ERROR_CODES.mateInvalid,
+          `A ${merged.kind} mate takes no value; only distance (mm) and angle (deg) mates carry one.`,
+          merged.value,
+        ),
+      );
+    }
+  } else if (
+    typeof merged.value !== "number" ||
+    !Number.isFinite(merged.value) ||
+    merged.value < 0
+  ) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.mateInvalid,
+        `A ${merged.kind} mate's value must be a finite non-negative ${unit} number.`,
+        merged.value,
+      ),
+    );
+  }
+  return ok(
+    Object.freeze({
+      ...document,
+      mates: Object.freeze(
+        document.mates.map((mate) =>
+          mate.id === id
+            ? Object.freeze(
+                // Rebuilt field-by-field (no `...mate` spread): a cleared
+                // value must actually drop the key — absent means no
+                // parameter, exactly as addMate writes it.
+                merged.value === undefined
+                  ? {
+                      id: mate.id,
+                      name: merged.name,
+                      kind: merged.kind,
+                      first: merged.first,
+                      second: merged.second,
+                    }
+                  : {
+                      id: mate.id,
+                      name: merged.name,
+                      kind: merged.kind,
+                      first: merged.first,
+                      second: merged.second,
+                      value: merged.value,
+                    },
+              )
+            : mate,
+        ),
+      ),
+    }),
+  );
+}
+
 /** Input of {@link addJoint}: the record's authored fields. */
 export interface DocumentJointInput {
   /** An explicit id (`jnt_…`), or absent to generate the next one. */
@@ -3469,6 +3674,189 @@ export function removeJoint(
     Object.freeze({
       ...document,
       joints: Object.freeze(document.joints.filter((joint) => joint.id !== id)),
+    }),
+  );
+}
+
+/** Authored fields {@link updateJoint} may change; absent = unchanged. */
+export interface JointUpdate {
+  readonly name?: string;
+  readonly kind?: JointKind;
+  readonly baseOccurrenceId?: OccurrenceId;
+  readonly occurrenceId?: OccurrenceId;
+  /** The joint frame; `null` clears it (legal only merged into `rigid`). */
+  readonly frame?: JointFrame | null;
+  /** `null` clears the stored damping field. */
+  readonly viscousDampingNPerMSPerRad?: number | null;
+  /** `null` clears the stored friction-loss field. */
+  readonly frictionLossNPerM?: number | null;
+}
+
+/**
+ * Updates one joint's authored fields (name, kind, occurrences, frame,
+ * friction fields) — the body.update partial-update discipline: only the
+ * carried fields move, and the MERGED record must still satisfy every
+ * {@link addJoint} rule (the occurrences exist and differ, and the frame
+ * rules follow the merged kind: axis-bearing kinds require the origin and
+ * a non-zero axis, `ball` rejects an axis, `rigid` rejects a frame). An
+ * unknown id is the structured not-found refusal.
+ */
+export function updateJoint(
+  document: CadDocument,
+  id: JointId,
+  update: JointUpdate,
+): ParseResult<CadDocument, DocumentError> {
+  const existing = document.joints.find((joint) => joint.id === id);
+  if (existing === undefined) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.notFound,
+        `No joint ${String(id)} exists in this document.`,
+        id,
+      ),
+    );
+  }
+  const merged = {
+    name: update.name ?? existing.name,
+    kind: update.kind ?? existing.kind,
+    baseOccurrenceId: update.baseOccurrenceId ?? existing.baseOccurrenceId,
+    occurrenceId: update.occurrenceId ?? existing.occurrenceId,
+    frame: update.frame === null ? undefined : (update.frame ?? existing.frame),
+    viscousDampingNPerMSPerRad:
+      update.viscousDampingNPerMSPerRad === null
+        ? undefined
+        : (update.viscousDampingNPerMSPerRad ??
+          existing.viscousDampingNPerMSPerRad),
+    frictionLossNPerM:
+      update.frictionLossNPerM === null
+        ? undefined
+        : (update.frictionLossNPerM ?? existing.frictionLossNPerM),
+  };
+  if (merged.name.length === 0 || merged.name.length > 64) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.jointInvalid,
+        "A joint name must be a string of 1-64 characters.",
+        merged.name,
+      ),
+    );
+  }
+  for (const occurrenceId of [merged.baseOccurrenceId, merged.occurrenceId]) {
+    if (!document.occurrences.some((entry) => entry.id === occurrenceId)) {
+      return fail(
+        docError(
+          DOCUMENT_ERROR_CODES.jointInvalid,
+          `A joint addresses occurrence ${String(occurrenceId)}, which does not exist in this document.`,
+          occurrenceId,
+        ),
+      );
+    }
+  }
+  if (merged.baseOccurrenceId === merged.occurrenceId) {
+    return fail(
+      docError(
+        DOCUMENT_ERROR_CODES.jointInvalid,
+        "A joint's two occurrences must differ: a joint of an occurrence with itself constrains nothing and mobilizes nothing.",
+        merged,
+      ),
+    );
+  }
+  let frame: JointFrame | undefined;
+  if (merged.kind === "rigid") {
+    if (merged.frame !== undefined) {
+      return fail(
+        docError(
+          DOCUMENT_ERROR_CODES.jointInvalid,
+          "A rigid joint carries no frame: it removes every relative degree of freedom, so it has no axis or origin to state.",
+          merged.frame,
+        ),
+      );
+    }
+  } else {
+    const candidate = merged.frame;
+    if (
+      candidate === undefined ||
+      !candidate.origin.every((component) => Number.isFinite(component))
+    ) {
+      return fail(
+        docError(
+          DOCUMENT_ERROR_CODES.jointInvalid,
+          `A ${merged.kind} joint's frame must carry a finite origin triple.`,
+          candidate,
+        ),
+      );
+    }
+    if (merged.kind === "ball") {
+      if (candidate.axis !== undefined) {
+        return fail(
+          docError(
+            DOCUMENT_ERROR_CODES.jointInvalid,
+            "A ball joint's frame carries only its centre: rotation is free about every axis through it.",
+            candidate.axis,
+          ),
+        );
+      }
+      frame = { origin: [...candidate.origin] };
+    } else {
+      const axis = candidate.axis;
+      if (
+        axis === undefined ||
+        !axis.every((component) => Number.isFinite(component)) ||
+        (axis[0] === 0 && axis[1] === 0 && axis[2] === 0)
+      ) {
+        return fail(
+          docError(
+            DOCUMENT_ERROR_CODES.jointInvalid,
+            `A ${merged.kind} joint's frame must carry a non-zero finite axis triple.`,
+            candidate.axis,
+          ),
+        );
+      }
+      frame = { origin: [...candidate.origin], axis: [...axis] };
+    }
+  }
+  for (const [field, value] of [
+    ["viscous damping", merged.viscousDampingNPerMSPerRad],
+    ["friction loss", merged.frictionLossNPerM],
+  ] as const) {
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+      return fail(
+        docError(
+          DOCUMENT_ERROR_CODES.jointInvalid,
+          `A joint's ${field} field must be a finite non-negative number when present.`,
+          value,
+        ),
+      );
+    }
+  }
+  return ok(
+    Object.freeze({
+      ...document,
+      joints: Object.freeze(
+        document.joints.map((joint) =>
+          joint.id === id
+            ? Object.freeze({
+                // Rebuilt field-by-field: cleared optional fields must
+                // actually drop their keys (absent means unset).
+                id: joint.id,
+                name: merged.name,
+                kind: merged.kind,
+                baseOccurrenceId: merged.baseOccurrenceId,
+                occurrenceId: merged.occurrenceId,
+                ...(frame === undefined ? {} : { frame }),
+                ...(merged.viscousDampingNPerMSPerRad === undefined
+                  ? {}
+                  : {
+                      viscousDampingNPerMSPerRad:
+                        merged.viscousDampingNPerMSPerRad,
+                    }),
+                ...(merged.frictionLossNPerM === undefined
+                  ? {}
+                  : { frictionLossNPerM: merged.frictionLossNPerM }),
+              })
+            : joint,
+        ),
+      ),
     }),
   );
 }

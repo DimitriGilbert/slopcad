@@ -19,6 +19,7 @@
  * pure SI (metres, metres-per-cell) for the solvers.
  */
 
+import type { CompiledSimDynamicsChamber } from "./sim-chamber";
 import type {
   CompiledSimCombustion,
   CompiledSimFlow3d,
@@ -776,6 +777,13 @@ export interface CompiledSimDynamics {
    * product verbatim, never double-converted.
    */
   readonly motorWire?: unknown;
+  /**
+   * The chamber coupling (the ported two-stroke co-simulation): the
+   * re-validated stance in SI, consumed by the dynamics engine's
+   * per-step chamber advance — the gas pressures loading the piston
+   * occurrence through the control's `loads` term.
+   */
+  readonly chamber?: CompiledSimDynamicsChamber;
 }
 
 /** The scenario in solver space: pure SI, plus the S9 report and provenance. */

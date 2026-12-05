@@ -154,6 +154,16 @@ export interface NativeFormatMigration {
  * has a registered path; the envelope stamp is the gate that keeps v10
  * readers off v11 documents whose optimization intent their substrates
  * would silently drop.
+ *
+ * The v11→v12 step carries the assembly-and-sketch lifecycle command
+ * growth — `sketch.update`/`sketch.delete`, `occurrence.*`, `mate.*`, and
+ * `joint.*` command types. It is the identity for the same family of
+ * reasons as the parameter-lifecycle step (v7→v8): the growth rides the
+ * transaction log only, no envelope section changes shape, and a
+ * new-type COMMAND cannot occur in a v11 file (the writer that emits one
+ * stamps v12). The step exists so the version walk has a registered
+ * path; the envelope stamp is the gate that keeps v11 readers off v12
+ * logs they would refuse deep in replay at `command/type-unknown`.
  */
 export const NATIVE_FORMAT_MIGRATIONS: readonly NativeFormatMigration[] =
   Object.freeze([
@@ -207,6 +217,11 @@ export const NATIVE_FORMAT_MIGRATIONS: readonly NativeFormatMigration[] =
       to: 11,
       migrate: migrateV10ToV11,
     },
+    {
+      from: 11,
+      to: 12,
+      migrate: migrateV11ToV12,
+    },
   ]);
 
 /**
@@ -224,6 +239,27 @@ function migrateV9ToV10(
       migrationError(
         NATIVE_MIGRATION_ERROR_CODES.migrationFailed,
         "The v9→v10 migration needs a plain native document object.",
+        input,
+      ),
+    );
+  }
+  return ok(input);
+}
+
+/**
+ * The v11→v12 content transform (the framework stamps `formatVersion`):
+ * the identity — the assembly-and-sketch command growth rides the
+ * transaction log only, so v11 content is already valid v12 content and
+ * nothing inside the document is rewritten.
+ */
+function migrateV11ToV12(
+  input: unknown,
+): ParseResult<unknown, NativeMigrationError> {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return fail(
+      migrationError(
+        NATIVE_MIGRATION_ERROR_CODES.migrationFailed,
+        "The v11→v12 migration needs a plain native document object.",
         input,
       ),
     );

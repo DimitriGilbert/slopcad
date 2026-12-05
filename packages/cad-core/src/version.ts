@@ -135,8 +135,19 @@ export const CAD_DOCUMENT_FORMAT_VERSION = 1;
  * and counter — optimization intent is data the old reader cannot carry —
  * and a log carrying the new command types would fail deep in an old
  * reader's replay instead of predictably at the version gate.
+ *
+ * v12: the command vocabulary grew the assembly-and-sketch lifecycle —
+ * `sketch.update`/`sketch.delete`, `occurrence.create`/`update`/`delete`,
+ * `mate.create`/`update`/`delete`, and `joint.create`/`update`/`delete`.
+ * The envelope's own sections are unchanged (occurrences, mates, joints,
+ * and sketches serialize since v4/v5/v1), but a LOG carrying the new
+ * command types would fail deep in an old reader's replay at its
+ * `command/type-unknown` check instead of predictably at the version
+ * gate. The version moves so the stamp keeps the refusal at the
+ * migration gate; the v11→v12 migration is the identity (v11 content is
+ * valid v12 content — an old file carries none of the new types).
  */
-export const CAD_NATIVE_FORMAT_VERSION = 11;
+export const CAD_NATIVE_FORMAT_VERSION = 12;
 
 /**
  * Version of the renderer-neutral render projection wire format (Phase 11)

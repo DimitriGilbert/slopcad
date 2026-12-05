@@ -36,6 +36,7 @@
  */
 
 import type { SimError } from "./errors";
+import type { CompiledSimDynamicsChamber } from "./sim-chamber";
 import type { SimOccupancyGrid } from "./voxel-grid";
 import type { SimParseResult } from "./result";
 import type {
@@ -1930,6 +1931,229 @@ function compileDynamicsProducts(
     }
   }
 
+  // The chamber coupling (the ported two-stroke co-simulation): the
+  // record boundary already validated the stance's shape; this door
+  // re-checks the fields it consumes and converts mm/mm²/mm³ → SI (the
+  // one document→solver site for the chamber, law S4) — rpm → rad/s
+  // on the start speed.
+  let chamber: CompiledSimDynamics["chamber"];
+  if (stance.chamber !== undefined && stance.chamber !== null) {
+    const raw = stance.chamber;
+    if (!isPlainRecord(raw) || raw.kind !== "ported-two-stroke") {
+      return refuse(
+        'A dynamics chamber\'s kind must be "ported-two-stroke".',
+        raw,
+      );
+    }
+    const field = (
+      value: unknown,
+      what: string,
+    ): SimParseResult<number, SimError> =>
+      typeof value === "number" && Number.isFinite(value) && value > 0
+        ? simOk(value)
+        : refuse(
+            `A dynamics chamber's ${what} must be a positive finite number.`,
+            value,
+          );
+    const mm = (v: number): number => v / MM_PER_M;
+    const mm2 = (v: number): number => v / (MM_PER_M * MM_PER_M);
+    const mm3 = (v: number): number => v / (MM_PER_M * MM_PER_M * MM_PER_M);
+    const ids = (
+      value: unknown,
+      what: string,
+    ): SimParseResult<string, SimError> =>
+      typeof value === "string" && value.length > 0
+        ? simOk(value)
+        : refuse(`A dynamics chamber's ${what} must be an id string.`, value);
+    const pistonOccurrenceId = ids(raw.pistonOccurrenceId, "piston occurrence");
+    if (!pistonOccurrenceId.ok) return pistonOccurrenceId;
+    const pistonJointId = ids(raw.pistonJointId, "piston joint");
+    if (!pistonJointId.ok) return pistonJointId;
+    const crankJointId = ids(raw.crankJointId, "crank joint");
+    if (!crankJointId.ok) return crankJointId;
+    const axis = finiteTriple(raw.slideAxis, "A dynamics chamber's slide axis");
+    if (!axis.ok) return axis;
+    const axisNorm = Math.hypot(axis.value[0], axis.value[1], axis.value[2]);
+    if (!(axisNorm > 0)) {
+      return refuse(
+        "A dynamics chamber's slide axis must be non-zero.",
+        raw.slideAxis,
+      );
+    }
+    const req = (
+      value: unknown,
+      what: string,
+    ): SimParseResult<number, SimError> => field(value, what);
+    const boreMm = req(raw.boreMm, "bore");
+    if (!boreMm.ok) return boreMm;
+    const crankRadiusMm = req(raw.crankRadiusMm, "crank radius");
+    if (!crankRadiusMm.ok) return crankRadiusMm;
+    const clearanceVolumeMm3 = req(raw.clearanceVolumeMm3, "clearance volume");
+    if (!clearanceVolumeMm3.ok) return clearanceVolumeMm3;
+    const crankcaseBdcVolumeMm3 = req(
+      raw.crankcaseBdcVolumeMm3,
+      "crankcase BDC volume",
+    );
+    if (!crankcaseBdcVolumeMm3.ok) return crankcaseBdcVolumeMm3;
+    const ambientPressureBar = req(raw.ambientPressureBar, "ambient pressure");
+    if (!ambientPressureBar.ok) return ambientPressureBar;
+    const ports = raw.ports;
+    if (!isPlainRecord(ports)) {
+      return refuse("A dynamics chamber must carry its port geometry.", ports);
+    }
+    const pTravel = (
+      value: unknown,
+      what: string,
+    ): SimParseResult<number, SimError> => field(value, `port ${what}`);
+    const eOpen = pTravel(ports.exhaustOpenTravelMm, "exhaust open travel");
+    if (!eOpen.ok) return eOpen;
+    const eFull = pTravel(
+      ports.exhaustFullOpenTravelMm,
+      "exhaust full-open travel",
+    );
+    if (!eFull.ok) return eFull;
+    if (eFull.value <= eOpen.value) {
+      return refuse(
+        "An exhaust port's full-open travel must exceed its open travel.",
+        ports,
+      );
+    }
+    const eArea = pTravel(ports.exhaustAreaMm2, "exhaust area");
+    if (!eArea.ok) return eArea;
+    const tOpen = pTravel(ports.transferOpenTravelMm, "transfer open travel");
+    if (!tOpen.ok) return tOpen;
+    const tFull = pTravel(
+      ports.transferFullOpenTravelMm,
+      "transfer full-open travel",
+    );
+    if (!tFull.ok) return tFull;
+    if (tFull.value <= tOpen.value) {
+      return refuse(
+        "A transfer port's full-open travel must exceed its open travel.",
+        ports,
+      );
+    }
+    const tArea = pTravel(ports.transferAreaMm2, "transfer area");
+    if (!tArea.ok) return tArea;
+    const iArea = pTravel(ports.intakeAreaMm2, "intake area");
+    if (!iArea.ok) return iArea;
+    const charge = raw.charge;
+    if (!isPlainRecord(charge)) {
+      return refuse("A dynamics chamber must carry its charge.", charge);
+    }
+    const intakePressureBar = field(
+      charge.intakePressureBar,
+      "intake pressure",
+    );
+    if (!intakePressureBar.ok) return intakePressureBar;
+    const intakeTK = field(charge.intakeTK, "intake temperature");
+    if (!intakeTK.ok) return intakeTK;
+    const equivalenceRatio = field(
+      charge.equivalenceRatio,
+      "equivalence ratio",
+    );
+    if (!equivalenceRatio.ok) return equivalenceRatio;
+    const spark = raw.spark;
+    if (!isPlainRecord(spark)) {
+      return refuse("A dynamics chamber must carry its spark timing.", spark);
+    }
+    const timingBTDCDeg = spark.timingBTDCDeg;
+    if (
+      typeof timingBTDCDeg !== "number" ||
+      !Number.isFinite(timingBTDCDeg) ||
+      timingBTDCDeg <= 0 ||
+      timingBTDCDeg >= 178
+    ) {
+      return refuse(
+        "A dynamics chamber's spark timing must lie strictly inside the compression stroke (0–178° before TDC).",
+        timingBTDCDeg,
+      );
+    }
+    let turbulenceSpeedMultiplier: number | undefined;
+    if (
+      spark.turbulenceSpeedMultiplier !== undefined &&
+      spark.turbulenceSpeedMultiplier !== null
+    ) {
+      const tm = field(
+        spark.turbulenceSpeedMultiplier,
+        "turbulence multiplier",
+      );
+      if (!tm.ok) return tm;
+      turbulenceSpeedMultiplier = tm.value;
+    }
+    const wallHeat = raw.wallHeat;
+    let compiledWall: CompiledSimDynamicsChamber["wallHeat"];
+    if (isPlainRecord(wallHeat) && wallHeat.mode === "woschni") {
+      const wt = field(wallHeat.wallTemperatureK, "wall temperature");
+      if (!wt.ok) return wt;
+      compiledWall = { mode: "woschni", wallTemperatureK: wt.value };
+    } else if (isPlainRecord(wallHeat) && wallHeat.mode === "adiabatic") {
+      compiledWall = { mode: "adiabatic" };
+    } else {
+      return refuse(
+        'A dynamics chamber must carry its wall-heat boundary (mode "adiabatic" or "woschni").',
+        wallHeat,
+      );
+    }
+    let initialCrankSpeedRadPerS: number | undefined;
+    if (
+      raw.initialCrankSpeedRpm !== undefined &&
+      raw.initialCrankSpeedRpm !== null
+    ) {
+      const rpm = field(raw.initialCrankSpeedRpm, "initial crank speed");
+      if (!rpm.ok) return rpm;
+      initialCrankSpeedRadPerS = (rpm.value * 2 * Math.PI) / 60;
+    }
+    if (raw.fuel !== "C8H18-ISO" && raw.fuel !== "C8H18-N") {
+      return refuse(
+        "A dynamics chamber's fuel must be one of: C8H18-ISO, C8H18-N.",
+        raw.fuel,
+      );
+    }
+    const slideAxis: [number, number, number] = [
+      (axis.value[0] ?? 0) / axisNorm,
+      (axis.value[1] ?? 0) / axisNorm,
+      (axis.value[2] ?? 0) / axisNorm,
+    ];
+    chamber = Object.freeze({
+      kind: "ported-two-stroke",
+      fuel: raw.fuel,
+      pistonOccurrenceId: pistonOccurrenceId.value,
+      pistonJointId: pistonJointId.value,
+      crankJointId: crankJointId.value,
+      slideAxis,
+      boreM: mm(boreMm.value),
+      crankRadiusM: mm(crankRadiusMm.value),
+      clearanceVolumeM3: mm3(clearanceVolumeMm3.value),
+      crankcaseBdcVolumeM3: mm3(crankcaseBdcVolumeMm3.value),
+      ports: Object.freeze({
+        exhaustOpenTravelM: mm(eOpen.value),
+        exhaustFullOpenTravelM: mm(eFull.value),
+        exhaustAreaM2: mm2(eArea.value),
+        transferOpenTravelM: mm(tOpen.value),
+        transferFullOpenTravelM: mm(tFull.value),
+        transferAreaM2: mm2(tArea.value),
+        intakeAreaM2: mm2(iArea.value),
+      }),
+      charge: Object.freeze({
+        intakePressureBar: intakePressureBar.value,
+        intakeTK: intakeTK.value,
+        equivalenceRatio: equivalenceRatio.value,
+      }),
+      spark: Object.freeze({
+        timingBTDCDeg,
+        ...(turbulenceSpeedMultiplier === undefined
+          ? {}
+          : { turbulenceSpeedMultiplier }),
+      }),
+      wallHeat: compiledWall,
+      ambientPressureBar: ambientPressureBar.value,
+      ...(initialCrankSpeedRadPerS === undefined
+        ? {}
+        : { initialCrankSpeedRadPerS }),
+    });
+  }
+
   const dynamics: CompiledSimDynamics = Object.freeze({
     provider,
     timeStepS: timeStepS.value,
@@ -1939,6 +2163,7 @@ function compileDynamicsProducts(
     mechanism,
     loads: Object.freeze(loads),
     ...(input.motor === undefined ? {} : { motorWire: input.motor }),
+    ...(chamber === undefined ? {} : { chamber }),
   });
   return simOk({ dynamics });
 }

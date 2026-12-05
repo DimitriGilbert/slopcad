@@ -385,18 +385,55 @@ export function sceneOperandOfBody(
       ? { kind: "computed", bodyId }
       : null;
   }
-  // The move-body feature is the translate kind carrying the authored
-  // parameter pair (the move reader's own gate — and the move reader
-  // serves EVERY qualifying translate, each its own moved body); a
-  // display-state translate (fewer parameter inputs — the fixture plate's
-  // chain) stays data-only.
-  if (
-    producer.kind === "translate" &&
-    producer.inputs.filter((ref) => ref.kind === "parameter").length >= 4
-  ) {
+  // The move-body feature is the translate kind in the kernel bridge's
+  // canonical layout (one feature/body input plus the authored
+  // translation triple — optionally the axis/angle pair — and a NEW output
+  // body); a display-state translate (the fixture plate's in-place chain)
+  // stays data-only. The predicate is shared with the move reader, so a
+  // body's operand classification and its scene admission can never drift
+  // apart.
+  if (isMoveBodyFeature(document, producer)) {
     return { kind: "computed", bodyId };
   }
   return null;
+}
+
+/**
+ * The move-body feature gate — ONE predicate every translate-classifying
+ * reader shares (the move request reader, the computed-operand lookup,
+ * the computed-datum check, and the fixture executor's failure scope).
+ *
+ * A `translate` feature is a move-body operation when it carries the
+ * kernel bridge's canonical translate layout — exactly one `feature`/
+ * `body` input (the source), exactly three or five `parameter` inputs
+ * (x, y, z, optionally the world-axis/rotation-angle pair), and a
+ * DIFFERENT output body: the bridge composes the transform into a new
+ * solid, so a move never writes its source's body. The fixture plate's
+ * display translates are excluded by the shape, not by parameter count:
+ * they write the very body they consume (in-place display plumbing —
+ * their parameters are display state, not geometry), and a translate
+ * with any other parameter count matches no executor layout at all and
+ * stays data-only.
+ */
+export function isMoveBodyFeature(
+  document: CadDocument,
+  feature: FeatureRecord,
+): boolean {
+  if (feature.kind !== "translate") return false;
+  const parameterCount = feature.inputs.filter(
+    (ref) => ref.kind === "parameter",
+  ).length;
+  if (parameterCount !== 3 && parameterCount !== 5) return false;
+  const target = feature.inputs.find(
+    (ref) => ref.kind === "feature" || ref.kind === "body",
+  );
+  if (target === undefined) return false;
+  const consumedBodyIds: readonly BodyId[] =
+    target.kind === "body"
+      ? [target.id]
+      : (document.features.find((entry) => entry.id === target.id)?.outputs ??
+        []);
+  return !feature.outputs.some((output) => consumedBodyIds.includes(output));
 }
 
 /**
@@ -683,10 +720,7 @@ function datumAnchorsComputedBody(
   ) {
     return true;
   }
-  return (
-    producer.kind === "translate" &&
-    producer.inputs.filter((ref) => ref.kind === "parameter").length >= 4
-  );
+  return isMoveBodyFeature(document, producer);
 }
 
 /**

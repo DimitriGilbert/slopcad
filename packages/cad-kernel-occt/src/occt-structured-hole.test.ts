@@ -385,7 +385,9 @@ describe("OCCT structured hole (Phase 42)", () => {
 
   it(
     "pins the threaded hole at the exact pilot + ISO screw volume",
-    { timeout: 60_000 },
+    // The OCCT thread cut is the suite's heaviest kernel call — it
+    // races the budget under full-repo parallel load.
+    { timeout: 120_000 },
     () => {
       const kernel = occtKernelFromRuntime(runtime);
       const spec = { ...BASE_SPEC, type: 5 };

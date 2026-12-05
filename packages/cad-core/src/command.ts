@@ -85,17 +85,28 @@ import {
   addDocumentSimulation,
   addDocumentStudy,
   addFeature,
+  addJoint,
+  addMate,
+  addOccurrence,
   type CadDocument,
   type DocumentError,
   type FeatureInputRef,
+  type OccurrencePlacement,
+  type OccurrenceSource,
+  OCCURRENCE_BOM_FLAGS,
+  type OccurrenceBomFlag,
   parseFeatureInputRef,
   parseFeatureKind,
   removeDocumentConfiguration,
   removeDocumentMotor,
   removeDocumentParameter,
   removeDocumentSimulation,
+  removeDocumentSketch,
   removeDocumentStudy,
   removeFeature,
+  removeJoint,
+  removeMate,
+  removeOccurrence,
   renameDocumentParameter,
   reorderFeature,
   type SerializedFeatureInputRef,
@@ -103,8 +114,12 @@ import {
   updateDocumentConfiguration,
   updateDocumentMotor,
   updateDocumentSimulation,
+  updateDocumentSketch,
   updateDocumentStudy,
   updateFeature,
+  updateJoint,
+  updateMate,
+  updateOccurrence,
 } from "./document";
 import {
   type BodyId,
@@ -112,7 +127,10 @@ import {
   type CurveId,
   type DatumId,
   type FeatureId,
+  type JointId,
+  type MateId,
   type MotorId,
+  type OccurrenceId,
   type ParameterId,
   type SimulationId,
   type SketchDocumentId,
@@ -122,7 +140,10 @@ import {
   parseCurveId,
   parseDatumId,
   parseFeatureId,
+  parseJointId,
+  parseMateId,
   parseMotorId,
+  parseOccurrenceId,
   parseParameterId,
   parseSimulationId,
   parseSketchDocumentId,
@@ -149,6 +170,14 @@ import {
   serializeSimStudyDraft,
 } from "./study";
 import { type SerializedCurve, parseSerializedCurve } from "./curve";
+import {
+  JOINT_KINDS,
+  MATE_KINDS,
+  type JointFrame,
+  type JointKind,
+  type MateEndpoint,
+  type MateKind,
+} from "./mates";
 import { type ExpressionNode, parseExpressionAst } from "./expression";
 import { type ParameterError, updateParameterValue } from "./parameter";
 import { installParameterExpression } from "./parameter-graph";
@@ -188,6 +217,17 @@ export const CAD_COMMAND_TYPES = [
   "study.create",
   "study.update",
   "study.delete",
+  "sketch.update",
+  "sketch.delete",
+  "occurrence.create",
+  "occurrence.update",
+  "occurrence.delete",
+  "mate.create",
+  "mate.update",
+  "mate.delete",
+  "joint.create",
+  "joint.update",
+  "joint.delete",
 ] as const;
 
 export type CadCommandType = (typeof CAD_COMMAND_TYPES)[number];
@@ -505,6 +545,112 @@ export type CadCommand =
   | {
       readonly type: "study.delete";
       readonly id: StudyId;
+    }
+  | {
+      /**
+       * The sketch record's partial update (the body.update discipline):
+       * only the carried fields move — a rename keeps the stored payload,
+       * a payload replace keeps the name and re-drives the consuming
+       * features at the next regeneration.
+       */
+      readonly type: "sketch.update";
+      readonly id: SketchDocumentId;
+      readonly name?: string;
+      readonly sketch?: Readonly<Record<string, unknown>>;
+    }
+  | {
+      /** Refused while any feature declares the sketch as an input. */
+      readonly type: "sketch.delete";
+      readonly id: SketchDocumentId;
+    }
+  | {
+      /**
+       * The assembly occurrence creation: the record's authored fields —
+       * name, the source it places, the placement, the BOM flag — ride
+       * exactly the shapes the document substrate validates.
+       */
+      readonly type: "occurrence.create";
+      readonly id?: OccurrenceId;
+      readonly name: string;
+      readonly source: OccurrenceSource;
+      readonly placement?: OccurrencePlacement;
+      readonly bomFlag?: OccurrenceBomFlag;
+    }
+  | {
+      /** Replaces an occurrence's carried mutable fields, keeping its identity. */
+      readonly type: "occurrence.update";
+      readonly id: OccurrenceId;
+      readonly name?: string;
+      readonly source?: OccurrenceSource;
+      readonly placement?: OccurrencePlacement;
+      readonly bomFlag?: OccurrenceBomFlag;
+    }
+  | {
+      /** Refused while any mate or joint still addresses the occurrence. */
+      readonly type: "occurrence.delete";
+      readonly id: OccurrenceId;
+    }
+  | {
+      readonly type: "mate.create";
+      readonly id?: MateId;
+      readonly name: string;
+      readonly kind: MateKind;
+      readonly first: MateEndpoint;
+      readonly second: MateEndpoint;
+      /** The kind's parameter (mm for `distance`, degrees for `angle`). */
+      readonly value?: number;
+    }
+  | {
+      /**
+       * The mate's partial update — only the carried fields move; `value:
+       * null` clears a stored value (legal only when the merged kind
+       * carries none). The merged record must still satisfy every add
+       * rule.
+       */
+      readonly type: "mate.update";
+      readonly id: MateId;
+      readonly name?: string;
+      readonly kind?: MateKind;
+      readonly first?: MateEndpoint;
+      readonly second?: MateEndpoint;
+      readonly value?: number | null;
+    }
+  | {
+      readonly type: "mate.delete";
+      readonly id: MateId;
+    }
+  | {
+      readonly type: "joint.create";
+      readonly id?: JointId;
+      readonly name: string;
+      readonly kind: JointKind;
+      readonly baseOccurrenceId: OccurrenceId;
+      readonly occurrenceId: OccurrenceId;
+      /** Required for every kind except `rigid` (the joint frame rules). */
+      readonly frame?: JointFrame;
+      readonly viscousDampingNPerMSPerRad?: number;
+      readonly frictionLossNPerM?: number;
+    }
+  | {
+      /**
+       * The joint's partial update — only the carried fields move;
+       * `frame`/friction `null` clears (a frame clear is legal only merged
+       * into `rigid`). The merged record must still satisfy every add
+       * rule.
+       */
+      readonly type: "joint.update";
+      readonly id: JointId;
+      readonly name?: string;
+      readonly kind?: JointKind;
+      readonly baseOccurrenceId?: OccurrenceId;
+      readonly occurrenceId?: OccurrenceId;
+      readonly frame?: JointFrame | null;
+      readonly viscousDampingNPerMSPerRad?: number | null;
+      readonly frictionLossNPerM?: number | null;
+    }
+  | {
+      readonly type: "joint.delete";
+      readonly id: JointId;
     };
 
 /** Stable failure codes produced when command input is rejected. */
@@ -807,6 +953,97 @@ export function applyCommand(
     }
     case "study.delete":
       return removeDocumentStudy(document, command.id);
+    case "sketch.update":
+      return updateDocumentSketch(document, command.id, {
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.sketch === undefined ? {} : { sketch: command.sketch }),
+      });
+    case "sketch.delete":
+      return removeDocumentSketch(document, command.id);
+    case "occurrence.create": {
+      const added = addOccurrence(document, {
+        ...(command.id === undefined ? {} : { id: command.id }),
+        name: command.name,
+        source: command.source,
+        ...(command.placement === undefined
+          ? {}
+          : { placement: command.placement }),
+        ...(command.bomFlag === undefined ? {} : { bomFlag: command.bomFlag }),
+      });
+      if (!added.ok) return added;
+      return ok(added.value.document);
+    }
+    case "occurrence.update":
+      return updateOccurrence(document, command.id, {
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.source === undefined ? {} : { source: command.source }),
+        ...(command.placement === undefined
+          ? {}
+          : { placement: command.placement }),
+        ...(command.bomFlag === undefined ? {} : { bomFlag: command.bomFlag }),
+      });
+    case "occurrence.delete":
+      return removeOccurrence(document, command.id);
+    case "mate.create": {
+      const added = addMate(document, {
+        ...(command.id === undefined ? {} : { id: command.id }),
+        name: command.name,
+        kind: command.kind,
+        first: command.first,
+        second: command.second,
+        ...(command.value === undefined ? {} : { value: command.value }),
+      });
+      if (!added.ok) return added;
+      return ok(added.value.document);
+    }
+    case "mate.update":
+      return updateMate(document, command.id, {
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.kind === undefined ? {} : { kind: command.kind }),
+        ...(command.first === undefined ? {} : { first: command.first }),
+        ...(command.second === undefined ? {} : { second: command.second }),
+        ...(command.value === undefined ? {} : { value: command.value }),
+      });
+    case "mate.delete":
+      return removeMate(document, command.id);
+    case "joint.create": {
+      const added = addJoint(document, {
+        ...(command.id === undefined ? {} : { id: command.id }),
+        name: command.name,
+        kind: command.kind,
+        baseOccurrenceId: command.baseOccurrenceId,
+        occurrenceId: command.occurrenceId,
+        ...(command.frame === undefined ? {} : { frame: command.frame }),
+        ...(command.viscousDampingNPerMSPerRad === undefined
+          ? {}
+          : { viscousDampingNPerMSPerRad: command.viscousDampingNPerMSPerRad }),
+        ...(command.frictionLossNPerM === undefined
+          ? {}
+          : { frictionLossNPerM: command.frictionLossNPerM }),
+      });
+      if (!added.ok) return added;
+      return ok(added.value.document);
+    }
+    case "joint.update":
+      return updateJoint(document, command.id, {
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.kind === undefined ? {} : { kind: command.kind }),
+        ...(command.baseOccurrenceId === undefined
+          ? {}
+          : { baseOccurrenceId: command.baseOccurrenceId }),
+        ...(command.occurrenceId === undefined
+          ? {}
+          : { occurrenceId: command.occurrenceId }),
+        ...(command.frame === undefined ? {} : { frame: command.frame }),
+        ...(command.viscousDampingNPerMSPerRad === undefined
+          ? {}
+          : { viscousDampingNPerMSPerRad: command.viscousDampingNPerMSPerRad }),
+        ...(command.frictionLossNPerM === undefined
+          ? {}
+          : { frictionLossNPerM: command.frictionLossNPerM }),
+      });
+    case "joint.delete":
+      return removeJoint(document, command.id);
     default:
       return fail(
         commandError(
@@ -1010,6 +1247,107 @@ export type SerializedCadCommand =
   | {
       readonly formatVersion: number;
       readonly type: "study.delete";
+      readonly id: string;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "sketch.update";
+      readonly id: string;
+      readonly name?: string;
+      readonly sketch?: Readonly<Record<string, unknown>>;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "sketch.delete";
+      readonly id: string;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "occurrence.create";
+      readonly id?: string;
+      readonly name: string;
+      readonly source: OccurrenceSource;
+      readonly placement?: OccurrencePlacement;
+      readonly bomFlag?: OccurrenceBomFlag;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "occurrence.update";
+      readonly id: string;
+      readonly name?: string;
+      readonly source?: OccurrenceSource;
+      readonly placement?: OccurrencePlacement;
+      readonly bomFlag?: OccurrenceBomFlag;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "occurrence.delete";
+      readonly id: string;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "mate.create";
+      readonly id?: string;
+      readonly name: string;
+      readonly kind: MateKind;
+      readonly first: {
+        readonly occurrenceId: string;
+        readonly referenceId: string;
+      };
+      readonly second: {
+        readonly occurrenceId: string;
+        readonly referenceId: string;
+      };
+      readonly value?: number;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "mate.update";
+      readonly id: string;
+      readonly name?: string;
+      readonly kind?: MateKind;
+      readonly first?: {
+        readonly occurrenceId: string;
+        readonly referenceId: string;
+      };
+      readonly second?: {
+        readonly occurrenceId: string;
+        readonly referenceId: string;
+      };
+      readonly value?: number | null;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "mate.delete";
+      readonly id: string;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "joint.create";
+      readonly id?: string;
+      readonly name: string;
+      readonly kind: JointKind;
+      readonly baseOccurrenceId: string;
+      readonly occurrenceId: string;
+      readonly frame?: JointFrame;
+      readonly viscousDampingNPerMSPerRad?: number;
+      readonly frictionLossNPerM?: number;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "joint.update";
+      readonly id: string;
+      readonly name?: string;
+      readonly kind?: JointKind;
+      readonly baseOccurrenceId?: string;
+      readonly occurrenceId?: string;
+      readonly frame?: JointFrame | null;
+      readonly viscousDampingNPerMSPerRad?: number | null;
+      readonly frictionLossNPerM?: number | null;
+    }
+  | {
+      readonly formatVersion: number;
+      readonly type: "joint.delete";
       readonly id: string;
     };
 
@@ -1313,6 +1651,142 @@ export function serializeCommand(command: CadCommand): SerializedCadCommand {
         type: command.type,
         id: command.id,
       };
+    case "sketch.update":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.sketch === undefined ? {} : { sketch: command.sketch }),
+      };
+    case "sketch.delete":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+      };
+    case "occurrence.create":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        ...(command.id === undefined ? {} : { id: command.id }),
+        name: command.name,
+        source: command.source,
+        ...(command.placement === undefined
+          ? {}
+          : { placement: command.placement }),
+        ...(command.bomFlag === undefined ? {} : { bomFlag: command.bomFlag }),
+      };
+    case "occurrence.update":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.source === undefined ? {} : { source: command.source }),
+        ...(command.placement === undefined
+          ? {}
+          : { placement: command.placement }),
+        ...(command.bomFlag === undefined ? {} : { bomFlag: command.bomFlag }),
+      };
+    case "occurrence.delete":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+      };
+    case "mate.create":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        ...(command.id === undefined ? {} : { id: command.id }),
+        name: command.name,
+        kind: command.kind,
+        first: {
+          occurrenceId: command.first.occurrenceId,
+          referenceId: command.first.referenceId,
+        },
+        second: {
+          occurrenceId: command.second.occurrenceId,
+          referenceId: command.second.referenceId,
+        },
+        ...(command.value === undefined ? {} : { value: command.value }),
+      };
+    case "mate.update":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.kind === undefined ? {} : { kind: command.kind }),
+        ...(command.first === undefined
+          ? {}
+          : {
+              first: {
+                occurrenceId: command.first.occurrenceId,
+                referenceId: command.first.referenceId,
+              },
+            }),
+        ...(command.second === undefined
+          ? {}
+          : {
+              second: {
+                occurrenceId: command.second.occurrenceId,
+                referenceId: command.second.referenceId,
+              },
+            }),
+        ...(command.value === undefined ? {} : { value: command.value }),
+      };
+    case "mate.delete":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+      };
+    case "joint.create":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        ...(command.id === undefined ? {} : { id: command.id }),
+        name: command.name,
+        kind: command.kind,
+        baseOccurrenceId: command.baseOccurrenceId,
+        occurrenceId: command.occurrenceId,
+        ...(command.frame === undefined ? {} : { frame: command.frame }),
+        ...(command.viscousDampingNPerMSPerRad === undefined
+          ? {}
+          : { viscousDampingNPerMSPerRad: command.viscousDampingNPerMSPerRad }),
+        ...(command.frictionLossNPerM === undefined
+          ? {}
+          : { frictionLossNPerM: command.frictionLossNPerM }),
+      };
+    case "joint.update":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+        ...(command.name === undefined ? {} : { name: command.name }),
+        ...(command.kind === undefined ? {} : { kind: command.kind }),
+        ...(command.baseOccurrenceId === undefined
+          ? {}
+          : { baseOccurrenceId: command.baseOccurrenceId }),
+        ...(command.occurrenceId === undefined
+          ? {}
+          : { occurrenceId: command.occurrenceId }),
+        ...(command.frame === undefined ? {} : { frame: command.frame }),
+        ...(command.viscousDampingNPerMSPerRad === undefined
+          ? {}
+          : { viscousDampingNPerMSPerRad: command.viscousDampingNPerMSPerRad }),
+        ...(command.frictionLossNPerM === undefined
+          ? {}
+          : { frictionLossNPerM: command.frictionLossNPerM }),
+      };
+    case "joint.delete":
+      return {
+        formatVersion: CAD_DOCUMENT_FORMAT_VERSION,
+        type: command.type,
+        id: command.id,
+      };
     default:
       throw new Error(
         "Invariant violation: a serialized command must carry a known command type.",
@@ -1419,6 +1893,431 @@ function parseCommandKind(input: unknown): ParseResult<string, CommandError> {
     );
   }
   return parsed;
+}
+
+/** A finite-number triple ([x, y, z]) off the wire, or `undefined`. */
+function parseFiniteTriple(
+  input: unknown,
+): readonly [number, number, number] | undefined {
+  return Array.isArray(input) &&
+    input.length === 3 &&
+    input.every((entry) => typeof entry === "number" && Number.isFinite(entry))
+    ? [input[0] as number, input[1] as number, input[2] as number]
+    : undefined;
+}
+
+/** Parses one `occurrence.*` command's `source` field. */
+function parseOccurrenceSource(
+  input: unknown,
+): ParseResult<OccurrenceSource, CommandError> {
+  const malformed = () =>
+    fail(
+      commandError(
+        COMMAND_ERROR_CODES.malformed,
+        'An occurrence source must be { kind: "body", bodyId } | { kind: "document", documentId } | { kind: "component", componentId }.',
+        input,
+      ),
+    );
+  if (!isPlainRecord(input) || typeof input.kind !== "string") {
+    return malformed();
+  }
+  if (input.kind === "body") {
+    const bodyId = parseBodyId(input.bodyId);
+    if (!bodyId.ok) return malformed();
+    return ok({ kind: "body", bodyId: bodyId.value });
+  }
+  if (input.kind === "document" || input.kind === "component") {
+    const key = input.kind === "document" ? "documentId" : "componentId";
+    const value = input[key];
+    if (typeof value !== "string" || value.length === 0) return malformed();
+    return input.kind === "document"
+      ? ok({ kind: "document", documentId: value })
+      : ok({ kind: "component", componentId: value });
+  }
+  return malformed();
+}
+
+/**
+ * Parses one `occurrence.*` command's optional `placement` field;
+ * `undefined` input rides through as `undefined` (the identity default the
+ * substrate applies).
+ */
+function parseOccurrencePlacement(
+  input: unknown,
+): ParseResult<OccurrencePlacement | undefined, CommandError> {
+  if (input === undefined) return ok(undefined);
+  const malformed = () =>
+    fail(
+      commandError(
+        COMMAND_ERROR_CODES.malformed,
+        'An occurrence placement must be { kind: "identity" } | { kind: "offset", translation: [x, y, z] } | { kind: "datum", datumId, translation?: [x, y, z] }.',
+        input,
+      ),
+    );
+  if (!isPlainRecord(input)) return malformed();
+  if (input.kind === "identity") return ok({ kind: "identity" });
+  if (input.kind === "offset") {
+    const translation = parseFiniteTriple(input.translation);
+    if (translation === undefined) return malformed();
+    return ok({ kind: "offset", translation });
+  }
+  if (input.kind === "datum") {
+    const datumId = parseDatumId(input.datumId);
+    if (!datumId.ok) return malformed();
+    if (input.translation === undefined) {
+      return ok({ kind: "datum", datumId: datumId.value });
+    }
+    const translation = parseFiniteTriple(input.translation);
+    if (translation === undefined) return malformed();
+    return ok({ kind: "datum", datumId: datumId.value, translation });
+  }
+  return malformed();
+}
+
+/** Parses one `occurrence.*` command's optional `bomFlag` field. */
+function parseOccurrenceBomFlag(
+  input: unknown,
+): ParseResult<OccurrenceBomFlag | undefined, CommandError> {
+  if (input === undefined) return ok(undefined);
+  if (
+    typeof input === "string" &&
+    (OCCURRENCE_BOM_FLAGS as readonly string[]).includes(input)
+  ) {
+    return ok(input as OccurrenceBomFlag);
+  }
+  return fail(
+    commandError(
+      COMMAND_ERROR_CODES.malformed,
+      `An occurrence BOM flag must be one of: ${OCCURRENCE_BOM_FLAGS.join(", ")}.`,
+      input,
+    ),
+  );
+}
+
+/** Parses one mate endpoint ({ occurrenceId, referenceId }) off the wire. */
+function parseMateEndpoint(
+  input: unknown,
+  what: string,
+): ParseResult<MateEndpoint, CommandError> {
+  if (isPlainRecord(input)) {
+    const occurrenceId = parseOccurrenceId(input.occurrenceId);
+    const referenceId = parseReferenceId(input.referenceId);
+    if (occurrenceId.ok && referenceId.ok) {
+      return ok({
+        occurrenceId: occurrenceId.value,
+        referenceId: referenceId.value,
+      });
+    }
+  }
+  return fail(
+    commandError(
+      COMMAND_ERROR_CODES.malformed,
+      `A ${what} command's endpoint must be an object with a valid occurrenceId and referenceId.`,
+      input,
+    ),
+  );
+}
+
+/**
+ * Parses one mate command's optional endpoint-side field (`first` /
+ * `second`); `undefined` rides through (an update leaves it unchanged).
+ */
+function parseOptionalMateEndpoint(
+  input: unknown,
+  what: string,
+): ParseResult<MateEndpoint | undefined, CommandError> {
+  if (input === undefined) return ok(undefined);
+  return parseMateEndpoint(input, what);
+}
+
+/** Parses one `joint.*` command's optional `frame` field (`null` clears). */
+function parseJointFrameField(
+  input: unknown,
+  what: string,
+): ParseResult<JointFrame | null | undefined, CommandError> {
+  if (input === undefined) return ok(undefined);
+  if (input === null) return ok(null);
+  const malformed = () =>
+    fail(
+      commandError(
+        COMMAND_ERROR_CODES.malformed,
+        `A ${what} command's frame must be an object with a finite origin triple and an optional finite axis triple.`,
+        input,
+      ),
+    );
+  if (!isPlainRecord(input)) return malformed();
+  const origin = parseFiniteTriple(input.origin);
+  if (origin === undefined) return malformed();
+  if (input.axis === undefined) return ok({ origin });
+  const axis = parseFiniteTriple(input.axis);
+  if (axis === undefined) return malformed();
+  return ok({ origin, axis });
+}
+
+/**
+ * Parses one nullable finite-number field (the mate value, the joint
+ * friction fields): `undefined` rides through (field not carried), `null`
+ * clears on update commands, numbers must be finite.
+ */
+function parseNullableFiniteField(
+  input: unknown,
+  what: string,
+): ParseResult<number | null | undefined, CommandError> {
+  if (input === undefined) return ok(undefined);
+  if (input === null) return ok(null);
+  if (typeof input === "number" && Number.isFinite(input)) return ok(input);
+  return fail(
+    commandError(
+      COMMAND_ERROR_CODES.malformed,
+      `A ${what} field must be a finite number when carried.`,
+      input,
+    ),
+  );
+}
+
+/** The shared payload fields of `mate.create` and `mate.update` commands. */
+interface MateCommandFields {
+  readonly name?: string;
+  readonly kind?: MateKind;
+  readonly first?: MateEndpoint;
+  readonly second?: MateEndpoint;
+  readonly value?: number | null;
+}
+
+/**
+ * Parses the carried mate fields of a `mate.*` command. `create` demands
+ * name/kind/both endpoints (with a number — never null — value);
+ * `update` takes any subset and a nullable value. Ids and document-level
+ * existence re-checks run at the substrate ({@link addMate},
+ * {@link updateMate}).
+ */
+function parseMateCommandFields(
+  input: Record<string, unknown>,
+  isUpdate: boolean,
+): ParseResult<MateCommandFields, CommandError> {
+  const malformed = (message: string, at: unknown) =>
+    fail(commandError(COMMAND_ERROR_CODES.malformed, message, at));
+  const type = isUpdate ? "mate.update" : "mate.create";
+  let name: string | undefined;
+  if (input.name !== undefined) {
+    if (typeof input.name !== "string" || input.name.length === 0) {
+      return malformed(
+        `A ${type} command needs a non-empty name string${isUpdate ? " when it carries one" : ""}.`,
+        input.name,
+      );
+    }
+    name = input.name;
+  }
+  let kind: MateKind | undefined;
+  if (input.kind !== undefined) {
+    if (
+      typeof input.kind !== "string" ||
+      !(MATE_KINDS as readonly string[]).includes(input.kind)
+    ) {
+      return malformed(
+        `A ${type} command's kind must be one of: ${MATE_KINDS.join(", ")}.`,
+        input.kind,
+      );
+    }
+    kind = input.kind as MateKind;
+  }
+  const first = isUpdate
+    ? parseOptionalMateEndpoint(input.first, type)
+    : parseMateEndpoint(input.first, type);
+  if (!first.ok) return first;
+  const second = isUpdate
+    ? parseOptionalMateEndpoint(input.second, type)
+    : parseMateEndpoint(input.second, type);
+  if (!second.ok) return second;
+  let value: number | null | undefined;
+  if (input.value !== undefined) {
+    if (isUpdate && input.value === null) {
+      value = null;
+    } else if (
+      typeof input.value === "number" &&
+      Number.isFinite(input.value)
+    ) {
+      value = input.value;
+    } else {
+      return malformed(
+        `A ${type} command's value must be a finite number${isUpdate ? " (or null to clear)" : ""}.`,
+        input.value,
+      );
+    }
+  }
+  if (
+    !isUpdate &&
+    (name === undefined ||
+      kind === undefined ||
+      first.value === undefined ||
+      second.value === undefined)
+  ) {
+    return malformed(
+      "A mate.create command needs name, kind, first, and second.",
+      input,
+    );
+  }
+  if (
+    isUpdate &&
+    name === undefined &&
+    kind === undefined &&
+    first.value === undefined &&
+    second.value === undefined &&
+    value === undefined
+  ) {
+    return malformed(
+      "A mate.update command needs at least one of name, kind, first, second, or value.",
+      input,
+    );
+  }
+  return ok({
+    ...(name === undefined ? {} : { name }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(first.value === undefined ? {} : { first: first.value }),
+    ...(second.value === undefined ? {} : { second: second.value }),
+    ...(value === undefined ? {} : { value }),
+  });
+}
+
+/** The shared payload fields of `joint.create` and `joint.update`. */
+interface JointCommandFields {
+  readonly name?: string;
+  readonly kind?: JointKind;
+  readonly baseOccurrenceId?: OccurrenceId;
+  readonly occurrenceId?: OccurrenceId;
+  readonly frame?: JointFrame | null;
+  readonly viscousDampingNPerMSPerRad?: number | null;
+  readonly frictionLossNPerM?: number | null;
+}
+
+/** Parses the carried joint fields of a `joint.*` command. */
+function parseJointCommandFields(
+  input: Record<string, unknown>,
+  isUpdate: boolean,
+): ParseResult<JointCommandFields, CommandError> {
+  const malformed = (message: string, at: unknown) =>
+    fail(commandError(COMMAND_ERROR_CODES.malformed, message, at));
+  const type = isUpdate ? "joint.update" : "joint.create";
+  let name: string | undefined;
+  if (input.name !== undefined) {
+    if (typeof input.name !== "string" || input.name.length === 0) {
+      return malformed(
+        `A ${type} command needs a non-empty name string${isUpdate ? " when it carries one" : ""}.`,
+        input.name,
+      );
+    }
+    name = input.name;
+  }
+  let kind: JointKind | undefined;
+  if (input.kind !== undefined) {
+    if (
+      typeof input.kind !== "string" ||
+      !(JOINT_KINDS as readonly string[]).includes(input.kind)
+    ) {
+      return malformed(
+        `A ${type} command's kind must be one of: ${JOINT_KINDS.join(", ")}.`,
+        input.kind,
+      );
+    }
+    kind = input.kind as JointKind;
+  }
+  let baseOccurrenceId: OccurrenceId | undefined;
+  if (input.baseOccurrenceId !== undefined) {
+    const parsed = parseOccurrenceId(input.baseOccurrenceId);
+    if (!parsed.ok) {
+      return malformed(
+        `A ${type} command's baseOccurrenceId must be a valid occurrence id: ${parsed.error.message}`,
+        input.baseOccurrenceId,
+      );
+    }
+    baseOccurrenceId = parsed.value;
+  }
+  let occurrenceId: OccurrenceId | undefined;
+  if (input.occurrenceId !== undefined) {
+    const parsed = parseOccurrenceId(input.occurrenceId);
+    if (!parsed.ok) {
+      return malformed(
+        `A ${type} command's occurrenceId must be a valid occurrence id: ${parsed.error.message}`,
+        input.occurrenceId,
+      );
+    }
+    occurrenceId = parsed.value;
+  }
+  // A create command's `frame` is a structural field (never a null-clear);
+  // an update's `null` means "clear the stored frame".
+  const frame = isUpdate
+    ? parseJointFrameField(input.frame, type)
+    : input.frame === null
+      ? fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            "A joint.create command's frame must be a finite origin (and optional axis) triple when carried.",
+            input.frame,
+          ),
+        )
+      : parseJointFrameField(input.frame, type);
+  if (!frame.ok) return frame;
+  const viscousDamping = parseNullableFiniteField(
+    input.viscousDampingNPerMSPerRad,
+    `${type} command's viscousDampingNPerMSPerRad`,
+  );
+  if (!viscousDamping.ok) return viscousDamping;
+  const frictionLoss = parseNullableFiniteField(
+    input.frictionLossNPerM,
+    `${type} command's frictionLossNPerM`,
+  );
+  if (!frictionLoss.ok) return frictionLoss;
+  // Create refuses the nullable-field clear forms outright (there is no
+  // stored value to clear).
+  if (
+    !isUpdate &&
+    (viscousDamping.value === null || frictionLoss.value === null)
+  ) {
+    return malformed(
+      "A joint.create command's friction fields must be finite numbers when carried.",
+      input,
+    );
+  }
+  if (
+    !isUpdate &&
+    (name === undefined ||
+      kind === undefined ||
+      baseOccurrenceId === undefined ||
+      occurrenceId === undefined)
+  ) {
+    return malformed(
+      "A joint.create command needs name, kind, baseOccurrenceId, and occurrenceId.",
+      input,
+    );
+  }
+  if (
+    isUpdate &&
+    name === undefined &&
+    kind === undefined &&
+    baseOccurrenceId === undefined &&
+    occurrenceId === undefined &&
+    frame.value === undefined &&
+    viscousDamping.value === undefined &&
+    frictionLoss.value === undefined
+  ) {
+    return malformed(
+      "A joint.update command needs at least one of name, kind, baseOccurrenceId, occurrenceId, frame, viscousDampingNPerMSPerRad, or frictionLossNPerM.",
+      input,
+    );
+  }
+  return ok({
+    ...(name === undefined ? {} : { name }),
+    ...(kind === undefined ? {} : { kind }),
+    ...(baseOccurrenceId === undefined ? {} : { baseOccurrenceId }),
+    ...(occurrenceId === undefined ? {} : { occurrenceId }),
+    ...(frame.value === undefined ? {} : { frame: frame.value }),
+    ...(viscousDamping.value === undefined
+      ? {}
+      : { viscousDampingNPerMSPerRad: viscousDamping.value }),
+    ...(frictionLoss.value === undefined
+      ? {}
+      : { frictionLossNPerM: frictionLoss.value }),
+  });
 }
 
 /** The shared payload of `feature.create` and `feature.update` commands. */
@@ -2439,6 +3338,302 @@ export function parseCommand(
           commandError(
             COMMAND_ERROR_CODES.malformed,
             `A study.delete command needs a valid study id: ${parsedId.error.message}`,
+            input.id,
+          ),
+        );
+      }
+      return ok(Object.freeze({ type, id: parsedId.value }));
+    }
+    case "sketch.update": {
+      const parsedId = parseSketchDocumentId(input.id);
+      if (!parsedId.ok) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            `A sketch.update command needs a valid sketch id: ${parsedId.error.message}`,
+            input.id,
+          ),
+        );
+      }
+      if (input.name === undefined && input.sketch === undefined) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            "A sketch.update command needs at least one of a name or a sketch payload.",
+            input,
+          ),
+        );
+      }
+      if (
+        input.name !== undefined &&
+        (typeof input.name !== "string" || input.name.length === 0)
+      ) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            "A sketch.update command needs a non-empty name string when it carries one.",
+            input.name,
+          ),
+        );
+      }
+      if (input.sketch !== undefined && !isPlainRecord(input.sketch)) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            "A sketch.update command's sketch payload must be a plain object; the document boundary validates its contents.",
+            input.sketch,
+          ),
+        );
+      }
+      return ok(
+        Object.freeze({
+          type,
+          id: parsedId.value,
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.sketch === undefined ? {} : { sketch: input.sketch }),
+        }),
+      );
+    }
+    case "sketch.delete": {
+      const parsedId = parseSketchDocumentId(input.id);
+      if (!parsedId.ok) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            `A sketch.delete command needs a valid sketch id: ${parsedId.error.message}`,
+            input.id,
+          ),
+        );
+      }
+      return ok(Object.freeze({ type, id: parsedId.value }));
+    }
+    case "occurrence.create":
+    case "occurrence.update": {
+      const isUpdate = type === "occurrence.update";
+      let id: OccurrenceId | undefined;
+      if (input.id !== undefined || isUpdate) {
+        const parsedId = parseOccurrenceId(input.id);
+        if (!parsedId.ok) {
+          return fail(
+            commandError(
+              COMMAND_ERROR_CODES.malformed,
+              `A ${type} command needs a valid occurrence id: ${parsedId.error.message}`,
+              input.id,
+            ),
+          );
+        }
+        id = parsedId.value;
+      }
+      if (
+        input.name !== undefined &&
+        (typeof input.name !== "string" || input.name.length === 0)
+      ) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            `A ${type} command needs a non-empty name string${isUpdate ? " when it carries one" : ""}.`,
+            input.name,
+          ),
+        );
+      }
+      if (!isUpdate && typeof input.name !== "string") {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            "An occurrence.create command needs a non-empty name string.",
+            input.name,
+          ),
+        );
+      }
+      if (!isUpdate && input.source === undefined) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            "An occurrence.create command needs a source record.",
+            input,
+          ),
+        );
+      }
+      let source: OccurrenceSource | undefined;
+      if (input.source !== undefined) {
+        const parsed = parseOccurrenceSource(input.source);
+        if (!parsed.ok) return parsed;
+        source = parsed.value;
+      }
+      const placement = parseOccurrencePlacement(input.placement);
+      if (!placement.ok) return placement;
+      const bomFlag = parseOccurrenceBomFlag(input.bomFlag);
+      if (!bomFlag.ok) return bomFlag;
+      if (
+        isUpdate &&
+        input.name === undefined &&
+        input.source === undefined &&
+        input.placement === undefined &&
+        input.bomFlag === undefined
+      ) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            "An occurrence.update command needs at least one of name, source, placement, or bomFlag.",
+            input,
+          ),
+        );
+      }
+      if (isUpdate) {
+        return ok(
+          Object.freeze({
+            type,
+            id: id as OccurrenceId,
+            ...(input.name === undefined ? {} : { name: input.name }),
+            ...(source === undefined ? {} : { source }),
+            ...(placement.value === undefined
+              ? {}
+              : { placement: placement.value }),
+            ...(bomFlag.value === undefined ? {} : { bomFlag: bomFlag.value }),
+          }),
+        );
+      }
+      return ok(
+        Object.freeze({
+          type,
+          ...(id === undefined ? {} : { id }),
+          name: input.name as string,
+          source: source as OccurrenceSource,
+          ...(placement.value === undefined
+            ? {}
+            : { placement: placement.value }),
+          ...(bomFlag.value === undefined ? {} : { bomFlag: bomFlag.value }),
+        }),
+      );
+    }
+    case "occurrence.delete": {
+      const parsedId = parseOccurrenceId(input.id);
+      if (!parsedId.ok) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            `An occurrence.delete command needs a valid occurrence id: ${parsedId.error.message}`,
+            input.id,
+          ),
+        );
+      }
+      return ok(Object.freeze({ type, id: parsedId.value }));
+    }
+    case "mate.create":
+    case "mate.update": {
+      const isUpdate = type === "mate.update";
+      let id: MateId | undefined;
+      if (input.id !== undefined || isUpdate) {
+        const parsedId = parseMateId(input.id);
+        if (!parsedId.ok) {
+          return fail(
+            commandError(
+              COMMAND_ERROR_CODES.malformed,
+              `A ${type} command needs a valid mate id: ${parsedId.error.message}`,
+              input.id,
+            ),
+          );
+        }
+        id = parsedId.value;
+      }
+      const fields = parseMateCommandFields(input, isUpdate);
+      if (!fields.ok) return fields;
+      if (isUpdate) {
+        return ok(
+          Object.freeze({
+            type,
+            id: id as MateId,
+            ...fields.value,
+          }),
+        );
+      }
+      return ok(
+        Object.freeze({
+          type,
+          ...(id === undefined ? {} : { id }),
+          name: fields.value.name as string,
+          kind: fields.value.kind as MateKind,
+          first: fields.value.first as MateEndpoint,
+          second: fields.value.second as MateEndpoint,
+          ...(fields.value.value === undefined
+            ? {}
+            : { value: fields.value.value as number }),
+        }),
+      );
+    }
+    case "mate.delete": {
+      const parsedId = parseMateId(input.id);
+      if (!parsedId.ok) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            `A mate.delete command needs a valid mate id: ${parsedId.error.message}`,
+            input.id,
+          ),
+        );
+      }
+      return ok(Object.freeze({ type, id: parsedId.value }));
+    }
+    case "joint.create":
+    case "joint.update": {
+      const isUpdate = type === "joint.update";
+      let id: JointId | undefined;
+      if (input.id !== undefined || isUpdate) {
+        const parsedId = parseJointId(input.id);
+        if (!parsedId.ok) {
+          return fail(
+            commandError(
+              COMMAND_ERROR_CODES.malformed,
+              `A ${type} command needs a valid joint id: ${parsedId.error.message}`,
+              input.id,
+            ),
+          );
+        }
+        id = parsedId.value;
+      }
+      const fields = parseJointCommandFields(input, isUpdate);
+      if (!fields.ok) return fields;
+      if (isUpdate) {
+        return ok(
+          Object.freeze({
+            type,
+            id: id as JointId,
+            ...fields.value,
+          }),
+        );
+      }
+      return ok(
+        Object.freeze({
+          type,
+          ...(id === undefined ? {} : { id }),
+          name: fields.value.name as string,
+          kind: fields.value.kind as JointKind,
+          baseOccurrenceId: fields.value.baseOccurrenceId as OccurrenceId,
+          occurrenceId: fields.value.occurrenceId as OccurrenceId,
+          ...(fields.value.frame === undefined
+            ? {}
+            : { frame: fields.value.frame as JointFrame }),
+          ...(fields.value.viscousDampingNPerMSPerRad === undefined ||
+          fields.value.viscousDampingNPerMSPerRad === null
+            ? {}
+            : {
+                viscousDampingNPerMSPerRad:
+                  fields.value.viscousDampingNPerMSPerRad,
+              }),
+          ...(fields.value.frictionLossNPerM === undefined ||
+          fields.value.frictionLossNPerM === null
+            ? {}
+            : { frictionLossNPerM: fields.value.frictionLossNPerM }),
+        }),
+      );
+    }
+    case "joint.delete": {
+      const parsedId = parseJointId(input.id);
+      if (!parsedId.ok) {
+        return fail(
+          commandError(
+            COMMAND_ERROR_CODES.malformed,
+            `A joint.delete command needs a valid joint id: ${parsedId.error.message}`,
             input.id,
           ),
         );

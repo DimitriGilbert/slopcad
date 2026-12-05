@@ -155,7 +155,9 @@ export function isSketchConstraintKind(
  * angles); `center` is a point entity's position, a line's midpoint, a
  * circle/arc center, an ellipse's center, a polygon's center, or a slot's
  * anchor (the cap-center midpoint for `straight`, the through point for
- * `arc3`). New-entity targets: an elliptical arc's `start`/`end` lie on the
+ * `arc3`). One-point entities (point, circle) accept all three selectors —
+ * each resolves to the entity's single offered point, the center.
+ * New-entity targets: an elliptical arc's `start`/`end` lie on the
  * curve at its start/end PARAMETERS (the parametric point, not a polar
  * angle); a full ellipse's `start` is its major-axis end (the radiusX
  * direction) and `end` its minor-axis end; a spline offers only
@@ -1609,9 +1611,14 @@ function targetKindProblem(
   switch (entity.kind) {
     case "point":
     case "circle":
-      return target.point === "center"
-        ? null
-        : `a ${entity.kind} only offers its "center"`;
+      // One-point entities: every declared selector resolves to their
+      // single offered point (the center — `pointExpr` and
+      // `pointTargetPosition` map all three the same way). Accepting the
+      // full selector vocabulary matters because the wire surface stores
+      // sketch payloads verbatim: a "start"/"end" authored on these kinds
+      // used to be declined HERE, after storage, so the whole sketch
+      // refused to resolve and the constraint was silently ignored.
+      return null;
     case "line":
     case "arc":
     case "ellipse":

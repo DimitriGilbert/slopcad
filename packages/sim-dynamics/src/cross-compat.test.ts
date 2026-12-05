@@ -335,11 +335,13 @@ describe("the kernel against the mate-solver pose convention", () => {
 describe("the loop rows against cad-core's mate solve", () => {
   // The loop-closure module's claim, made true here: cad-core's
   // `solveAssemblyMates` drives each joint kind's rows (the same rows
-  // `loopRowsAndDuals` restates in SI) to its zero station — this
-  // projection must ACCEPT those poses, keep accepting along every
-  // granted motion (the rows vanish for every configuration the joint
-  // allows), and reject violations — and the LM discipline's constants
-  // stay pinned to the mate solver's own.
+  // `loopRowsAndDuals` restates in SI) to its zero station — the rest
+  // convention both share: the moved body's AUTHORED pose is the zero
+  // station, never a z-aligned canonical frame — this projection must
+  // ACCEPT those poses, keep accepting along every granted motion (the
+  // rows vanish for every configuration the joint allows), and reject
+  // violations — and the LM discipline's constants stay pinned to the
+  // mate solver's own.
   const OCC_BASE = createOccurrenceId("occ_loop_base");
   const OCC_MOVED = createOccurrenceId("occ_loop_moved");
   const FRAME_ORIGIN_MM: readonly [number, number, number] = [20, 10, 5];
@@ -377,7 +379,12 @@ describe("the loop rows against cad-core's mate solve", () => {
         }),
   });
 
-  /** Runs the mate solve; returns the moved body's solved zero-station pose. */
+  /**
+   * Runs the mate solve; returns the moved body's solved zero-station
+   * pose — under the rest convention the authored placement, held (the
+   * arbitrary initial rotation below proves the rows no longer demand
+   * a canonical z-aligned child frame).
+   */
   const solvedStation = (kind: DoorJointKind): PlacementTransform => {
     const result = solveAssemblyMates({
       occurrences: [OCC_BASE, OCC_MOVED],
@@ -429,6 +436,15 @@ describe("the loop rows against cad-core's mate solve", () => {
                 FRAME_ORIGIN_MM[2] / 1000,
               ] as const),
         axis: kind === "rigid" || kind === "ball" ? undefined : axis,
+        // The rest transform the rows conjugate out: the solve input's
+        // initial placements (base at identity, so the rest IS the
+        // moved body's authored pose, SI).
+        restRotation: MOVED_INITIAL_ROTATION,
+        restTranslation: [
+          MOVED_INITIAL_TRANSLATION_MM[0] / 1000,
+          MOVED_INITIAL_TRANSLATION_MM[1] / 1000,
+          MOVED_INITIAL_TRANSLATION_MM[2] / 1000,
+        ],
         layout: jointDofLayout(kind, axis, e1, e2),
       },
       { r: IDENTITY_MAT3, t: [0, 0, 0] },
@@ -532,18 +548,42 @@ describe("the loop rows against cad-core's mate solve", () => {
       "planar",
       "ball",
     ];
+    // The exact rest pose the rows conjugate out — the authored
+    // placement `solvedStation` feeds the solver. The row checks run
+    // on it rather than the solve's output: the solver holds its own
+    // 1e-9 mm band, and a radian of residual there maps ~1:1 onto the
+    // SI rotation rows — the sharp pin is the exact rest, which the
+    // rows must take to ~0, not the band edge the solver stops at.
+    const rest: PlacementTransform = {
+      rotation: MOVED_INITIAL_ROTATION,
+      translation: [...MOVED_INITIAL_TRANSLATION_MM] as [
+        number,
+        number,
+        number,
+      ],
+    };
     for (const kind of kinds) {
       const solved = solvedStation(kind);
-      // The mate solver's zero station is closed under OUR rows too —
-      // the same constraint, restated (linear rows in metres: the mate
-      // residual's 1e-9 mm tolerance is 1e-12 m here).
+      // The solve's output lands inside OUR rows' band too — but only
+      // up to the solver's own tolerance: its 1e-9 mm residual maps
+      // /1000 onto the SI translation rows and ~1:1 onto the radian
+      // rows, so the honest bound is a small multiple of the closure
+      // tolerance, not the tolerance itself. (The granted DOFs also
+      // let the solve drift off the authored pose legitimately — the
+      // rows do not pull free directions back.)
       expect(worstResidual(ourRows(kind, solved))).toBeLessThan(
+        LOOP_CLOSURE_TOLERANCE * 4,
+      );
+      // The zero station is closed under OUR rows too — the same
+      // constraint, restated (linear rows in metres: the mate
+      // residual's 1e-9 mm tolerance is 1e-12 m here).
+      expect(worstResidual(ourRows(kind, rest))).toBeLessThan(
         LOOP_CLOSURE_TOLERANCE,
       );
       // Every GRANTED motion keeps the rows at zero (they measure only
       // violation; a false row here would fight the joint's motion).
       expect(
-        worstResidual(ourRows(kind, grantedPose(kind, solved))),
+        worstResidual(ourRows(kind, grantedPose(kind, rest))),
       ).toBeLessThan(LOOP_CLOSURE_TOLERANCE);
       // A violation along a constrained direction is detected: the
       // planar normal for planar (its in-plane e1 is granted), e1 for
@@ -551,7 +591,7 @@ describe("the loop rows against cad-core's mate solve", () => {
       const axis = unitAxis();
       const [e1] = auxiliaryBasis(axis);
       const violationDirection = kind === "planar" ? axis : e1;
-      const violated = slidePose(solved, violationDirection, 1e-6);
+      const violated = slidePose(rest, violationDirection, 1e-6);
       expect(worstResidual(ourRows(kind, violated))).toBeGreaterThan(
         LOOP_CLOSURE_TOLERANCE,
       );

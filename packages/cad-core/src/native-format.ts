@@ -163,6 +163,8 @@ import {
   parseBodyId,
   parseCurveId,
   parseDatumId,
+  parseJointId,
+  parseMateId,
   parseOccurrenceId,
   parseDocumentId,
   type FeatureId,
@@ -2122,6 +2124,116 @@ function validateCommandShape(
       "A curve.create command's curve payload must be a plain object (the curve module's canonical serialized form).",
       issues,
     );
+    return;
+  }
+  // The sketch lifecycle commands (v12): update carries a partial record
+  // (name and/or payload), delete identity-only.
+  if (type === "sketch.update") {
+    if (!parseSketchDocumentId(input.id).ok) {
+      issue(
+        issues,
+        NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+        `${path}.id`,
+        "A sketch.update command needs a valid sketch id.",
+      );
+    }
+    if (input.name !== undefined) {
+      validateNameShape(input.name, `${path}.name`, "sketch.update", issues);
+    }
+    if (input.sketch !== undefined && !isPlainRecord(input.sketch)) {
+      issue(
+        issues,
+        NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+        `${path}.sketch`,
+        "A sketch.update command's sketch payload must be a plain object.",
+      );
+    }
+    return;
+  }
+  if (type === "sketch.delete") {
+    if (!parseSketchDocumentId(input.id).ok) {
+      issue(
+        issues,
+        NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+        `${path}.id`,
+        "A sketch.delete command needs a valid sketch id.",
+      );
+    }
+    return;
+  }
+  // The assembly lifecycle commands (v12): identity by wire prefix
+  // (optional on create, required on update/delete) plus the record
+  // fields the validator can shape-check — the full semantic battery
+  // (existence, endpoint pairing, kind-conditional fields) is the
+  // substrate's on replay.
+  if (type === "occurrence.create" || type === "occurrence.update") {
+    const isCreate = type === "occurrence.create";
+    if (input.id !== undefined || !isCreate) {
+      if (!parseOccurrenceId(input.id).ok) {
+        issue(
+          issues,
+          NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+          `${path}.id`,
+          `A ${type} command needs a valid occurrence id.`,
+        );
+      }
+    }
+    if (input.name !== undefined) {
+      validateNameShape(input.name, `${path}.name`, type, issues);
+    }
+    if (input.source !== undefined && !isPlainRecord(input.source)) {
+      issue(
+        issues,
+        NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+        `${path}.source`,
+        `A ${type} command's source must be a plain object.`,
+      );
+    }
+    if (input.placement !== undefined && !isPlainRecord(input.placement)) {
+      issue(
+        issues,
+        NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+        `${path}.placement`,
+        `A ${type} command's placement must be a plain object.`,
+      );
+    }
+    return;
+  }
+  if (type === "occurrence.delete") {
+    if (!parseOccurrenceId(input.id).ok) {
+      issue(
+        issues,
+        NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+        `${path}.id`,
+        "An occurrence.delete command needs a valid occurrence id.",
+      );
+    }
+    return;
+  }
+  if (
+    type === "mate.create" ||
+    type === "mate.update" ||
+    type === "mate.delete" ||
+    type === "joint.create" ||
+    type === "joint.update" ||
+    type === "joint.delete"
+  ) {
+    const isMate = type.startsWith("mate.");
+    const isCreate = type === "mate.create" || type === "joint.create";
+    if (input.id !== undefined || !isCreate) {
+      const parsed = isMate ? parseMateId(input.id) : parseJointId(input.id);
+      if (!parsed.ok) {
+        issue(
+          issues,
+          NATIVE_FORMAT_ISSUE_CODES.fieldInvalid,
+          `${path}.id`,
+          `A ${type} command needs a valid ${isMate ? "mate" : "joint"} id.`,
+        );
+      }
+    }
+    if (input.name !== undefined) {
+      validateNameShape(input.name, `${path}.name`, type, issues);
+    }
     return;
   }
   // The Phase 61 motor/simulation lifecycle commands and the Phase 70b

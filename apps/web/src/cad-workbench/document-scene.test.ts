@@ -35,6 +35,7 @@ import {
   addDocumentSketch,
   addFeature,
   angle,
+  applyCommand,
   createBodyId,
   createDatumId,
   createDocument,
@@ -69,6 +70,7 @@ import type { PrimitiveShape } from "./primitive";
 import type { TopologyCutSceneRequest } from "./topology-cut";
 
 import { documentSceneBodies, renderableBodyIds } from "./document-scene";
+import { documentMoveBodySceneRequests } from "./move-body";
 import { REVOLVE_AXIS_X_RAD } from "./revolve";
 
 const DOC = createDocumentId("doc_document_scene");
@@ -643,6 +645,163 @@ describe("the document-scene policy", () => {
       { bodyId: "body_plate", kind: "plate" },
       { bodyId: "body_moved", kind: "moveBody" },
     ]);
+  });
+
+  it("a three-parameter translate (no rotation pair) is a move — the command-authored layout", () => {
+    // The reported gap: a `translate` authored through feature.create with
+    // the kernel bridge's minimal layout (a producing-feature input plus
+    // the x/y/z triple and a NEW output body) must reach the moveBody
+    // scene — the old "four or more parameters" gate silently dropped it,
+    // so parameter.set on the offsets returned ok while nothing moved.
+    let document = bootPlateDocument();
+    document = withStages(document, { kind: "extrude" });
+    const moveParameters: StageParameters = [
+      [createParameterId("param_move_x"), "moveX", length(-15)],
+      [createParameterId("param_move_y"), "moveY", length(0)],
+      [createParameterId("param_move_z"), "moveZ", length(20)],
+    ];
+    for (const [id, name, value] of moveParameters) {
+      document = requireOk(
+        addDocumentParameter(document, { id, name, value }),
+      ).document;
+    }
+    document = requireOk(
+      addBody(document, { id: createBodyId("body_moved"), name: "moved" }),
+    ).document;
+    document = requireOk(
+      addFeature(document, {
+        id: createFeatureId("feat_move_out"),
+        kind: "translate",
+        inputs: [
+          { kind: "feature", id: createFeatureId("feat_stage1") },
+          ...moveParameters.map(([id]) => ({
+            kind: "parameter" as const,
+            id,
+          })),
+        ],
+        outputs: [createBodyId("body_moved")],
+      }),
+    ).document;
+    expect(bodyIdsOf(document)).toEqual([
+      { bodyId: "body_plate", kind: "plate" },
+      { bodyId: "body_moved", kind: "moveBody" },
+    ]);
+    // The request carries the SIGNED offsets verbatim — negative
+    // translation components are legal on the real kernel path.
+    const requests = documentMoveBodySceneRequests(document);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.offsetMm).toEqual([-15, 0, 20]);
+    expect(requests[0]?.rotation).toBeUndefined();
+  });
+
+  it("a parameter.set on a move's offset re-reads into a new request — regeneration follows the parameter", () => {
+    let document = bootPlateDocument();
+    document = withStages(document, { kind: "extrude" });
+    const moveParameters: StageParameters = [
+      [createParameterId("param_move_x"), "moveX", length(10)],
+      [createParameterId("param_move_y"), "moveY", length(0)],
+      [createParameterId("param_move_z"), "moveZ", length(0)],
+    ];
+    for (const [id, name, value] of moveParameters) {
+      document = requireOk(
+        addDocumentParameter(document, { id, name, value }),
+      ).document;
+    }
+    document = requireOk(
+      addBody(document, { id: createBodyId("body_moved"), name: "moved" }),
+    ).document;
+    document = requireOk(
+      addFeature(document, {
+        id: createFeatureId("feat_move_out"),
+        kind: "translate",
+        inputs: [
+          { kind: "feature", id: createFeatureId("feat_stage1") },
+          ...moveParameters.map(([id]) => ({
+            kind: "parameter" as const,
+            id,
+          })),
+        ],
+        outputs: [createBodyId("body_moved")],
+      }),
+    ).document;
+    expect(documentMoveBodySceneRequests(document)[0]?.offsetMm).toEqual([
+      10, 0, 0,
+    ]);
+    // The parameter write lands in the document and the SAME feature reads
+    // the new value — this is the re-execution path parameter.set drives.
+    document = requireOk(
+      applyCommand(document, {
+        type: "parameter.set",
+        id: createParameterId("param_move_x"),
+        value: length(-42),
+      }),
+    );
+    expect(documentMoveBodySceneRequests(document)[0]?.offsetMm).toEqual([
+      -42, 0, 0,
+    ]);
+  });
+
+  it("a five-parameter translate reads its rotation pair; a misplaced extra parameter stays honest", () => {
+    // Five parameter inputs = x/y/z plus the world-axis selector and
+    // angle — the rotation must reach the request (the old >= 6 gate
+    // silently dropped it).
+    let document = bootPlateDocument();
+    document = withStages(document, { kind: "extrude" });
+    const moveParameters: StageParameters = [
+      [createParameterId("param_move_x"), "moveX", length(0)],
+      [createParameterId("param_move_y"), "moveY", length(0)],
+      [createParameterId("param_move_z"), "moveZ", length(5)],
+      [createParameterId("param_move_axis"), "moveAxis", dimensionless(2)],
+      [createParameterId("param_move_angle"), "moveAngle", angle(0.5)],
+    ];
+    for (const [id, name, value] of moveParameters) {
+      document = requireOk(
+        addDocumentParameter(document, { id, name, value }),
+      ).document;
+    }
+    document = requireOk(
+      addBody(document, { id: createBodyId("body_moved"), name: "moved" }),
+    ).document;
+    document = requireOk(
+      addFeature(document, {
+        id: createFeatureId("feat_move_out"),
+        kind: "translate",
+        inputs: [
+          { kind: "feature", id: createFeatureId("feat_stage1") },
+          ...moveParameters.map(([id]) => ({
+            kind: "parameter" as const,
+            id,
+          })),
+        ],
+        outputs: [createBodyId("body_moved")],
+      }),
+    ).document;
+    const requests = documentMoveBodySceneRequests(document);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.offsetMm).toEqual([0, 0, 5]);
+    expect(requests[0]?.rotation).toEqual({
+      axis: [0, 1, 0],
+      angleRad: 0.5,
+    });
+    // A six-parameter translate matches no executor layout — the reader
+    // declines it rather than guessing which four are the rotation.
+    const sixParamInputs: FeatureInputRef[] = [
+      { kind: "feature", id: createFeatureId("feat_stage1") },
+      ...moveParameters.map(([id]) => ({
+        kind: "parameter" as const,
+        id,
+      })),
+      { kind: "parameter", id: createParameterId("param_move_x") },
+    ];
+    document = requireOk(
+      addFeature(document, {
+        id: createFeatureId("feat_move_six"),
+        kind: "translate",
+        inputs: sixParamInputs,
+        outputs: [createBodyId("body_moved")],
+      }),
+    ).document;
+    expect(documentMoveBodySceneRequests(document)).toHaveLength(1);
   });
 
   it("the keep rule rides beside the list — hidden tips stay listed, the renderable set drops them", () => {

@@ -104,7 +104,8 @@
  * `data-sim-compare-diff` (the diffed field id once rendered),
  * `data-sim-compare-l2` (the relative L2 difference), and
  * `data-sim-compare-error`; the 66c fan family:
- * `data-sim-demo-model` ("plate" | "fan"),
+ * `data-sim-demo-model` ("plate" | "fan" | "slider" | "fire" |
+ * "engine" | "bracket" | "two-stroke"),
  * `data-sim-fan-chart` ("ready" once the chart rendered),
  * `data-sim-fan-op-rpm`, `data-sim-fan-bpf-hz`, `data-sim-fan-airflow`,
  * `data-sim-fan-dp-pa`, `data-sim-fan-reynolds`, and
@@ -113,7 +114,13 @@
  * completed run's mechanism motion mounted), with the motion panel's
  * own `data-sim-motion-sample`, `data-sim-motion-samples`,
  * `data-sim-motion-crank-deg`, `data-sim-motion-slide-mm`, and
- * `data-sim-motion-time-s` (SVG-as-data, scrubbed deterministically).
+ * `data-sim-motion-time-s` (SVG-as-data, scrubbed deterministically),
+ * plus `data-sim-motion-scene` — the scrubbed sample's REAL-scene
+ * surface: the sorted occurrence→world-transform stamp the 3D
+ * viewport's motion projection applied (the assembly-motion page's
+ * `data-cad-motion-scene` discipline; the 2D panel and the 3D scene
+ * read the SAME lifted scrub index, so the stamp always describes the
+ * sample the plan view draws).
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -124,6 +131,9 @@ import {
   addDocumentStudy,
   type CadDocument,
   type DocumentMotorRecord,
+  type OccurrenceId,
+  type PlacementTransform,
+  resolveAssemblyInstances,
   type SimStudy,
   type SimStudyInput,
   serializeDocumentMotor,
@@ -213,17 +223,48 @@ import {
   paretoViewOf,
 } from "./study-pareto";
 import { CombustionStoveForm } from "./combustion-stove-form";
-import { CombustionEngineForm } from "./combustion-engine-form";
+import {
+  COMBUSTION_ENGINE_DEMO,
+  CombustionEngineForm,
+  type CombustionEngineValues,
+} from "./combustion-engine-form";
 import { engineChartOf, EngineChartPanel } from "./engine-chart";
+import {
+  crankSpeedRpmOf,
+  ENGINE_WAV_OTTO_CYCLE_DEG,
+  ENGINE_WAV_OTTO_EPO_DEG,
+  ENGINE_WAV_TWO_STROKE_CYCLE_DEG,
+  engineWavOf,
+  engineWavOptionsOf,
+  engineWavSourceOf,
+  type EngineWavOptions,
+} from "./engine-wav";
 import {
   sliderCrankDemoDocument,
   sliderCrankMechanismWire,
 } from "./slider-crank-demo";
 import {
+  TWO_STROKE_DEMO,
+  TWO_STROKE_DEMO_MOTOR_ID,
+  TWO_STROKE_JOINT_IDS,
+  twoStrokeCoupledScenarioDraft,
+  twoStrokeDemoDocument,
+  twoStrokeEpoAngleDeg,
+  twoStrokeMechanismWire,
+} from "./two-stroke-demo";
+import {
   DynamicsScenarioForm,
   type DynamicsMotorOption,
+  type DynamicsScenarioValues,
 } from "./dynamics-scenario-form";
-import { MechanismMotionPanel, mechanismMotionOf } from "./mechanism-motion";
+import {
+  MechanismMotionPanel,
+  mechanismMotionOf,
+  mechanismOccurrenceTransforms,
+  mechanismSceneProjection,
+  mechanismSceneStamp,
+  TWO_STROKE_MECHANISM_SPEC,
+} from "./mechanism-motion";
 import {
   type FlowRunOutcome,
   type FlowRunPhase,
@@ -240,6 +281,7 @@ import {
 import {
   downloadSimExportFiles,
   exportSimResultCombustionCsvs,
+  exportSimResultCombustionWav,
   exportSimResultForceHistoryCsv,
   exportSimResultJointHistoryCsv,
   exportSimResultSummaryCsv,
@@ -316,6 +358,58 @@ const BRACKET_DEMO_BODIES = documentSceneBodies(
 );
 const BRACKET_DEMO_RENDERABLE = renderableBodyIds(BRACKET_DEMO_DOCUMENT);
 /**
+ * The 2-stroke engine demo's own document (computed once, pure — the
+ * slider demo's discipline): the cad-jsx engine's seven bodies, the
+ * four joint records (the wrist pin closing the loop), and the demo
+ * motor record the dynamics scenario selects.
+ */
+const TWO_STROKE_DEMO_DOCUMENT = twoStrokeDemoDocument();
+const TWO_STROKE_DEMO_BODIES = documentSceneBodies(
+  TWO_STROKE_DEMO_DOCUMENT,
+  new Set(),
+  null,
+);
+const TWO_STROKE_DEMO_RENDERABLE = renderableBodyIds(TWO_STROKE_DEMO_DOCUMENT);
+/**
+ * The 2-stroke demo's form boot values (fixture data — the forms'
+ * own defaults stay the slider/Otto demos'): the dynamics march at the
+ * engine's cadence and the combustion stance restating the model's
+ * own `TWO_STROKE` geometry.
+ */
+const TWO_STROKE_DYNAMICS_DEFAULTS: DynamicsScenarioValues = {
+  name: "two-stroke",
+  provider: "reference",
+  motorId: TWO_STROKE_DEMO_MOTOR_ID,
+  timeStepS: TWO_STROKE_DEMO.timeStepS,
+  durationS: TWO_STROKE_DEMO.durationS,
+  sampleIntervalS: TWO_STROKE_DEMO.sampleIntervalS,
+};
+const TWO_STROKE_ENGINE_DEFAULTS: CombustionEngineValues = {
+  name: "two-stroke-cycle",
+  fuel: "C8H18-ISO",
+  boreMm: TWO_STROKE_DEMO.boreMm,
+  crankRadiusMm: TWO_STROKE_DEMO.strokeMm / 2,
+  rodLengthMm: TWO_STROKE_DEMO.rodLengthMm,
+  compressionRatio: TWO_STROKE_DEMO.compressionRatio,
+  speedRpm: 6000,
+  intakePressureBar: COMBUSTION_ENGINE_DEMO.intakePressureBar,
+  intakeTK: COMBUSTION_ENGINE_DEMO.intakeTK,
+  equivalenceRatio: COMBUSTION_ENGINE_DEMO.equivalenceRatio,
+  sparkTimingBTDCDeg: 20,
+  wallHeatMode: "woschni",
+  wallTemperatureK: COMBUSTION_ENGINE_DEMO.wallTemperatureK,
+  overrideFmep: false,
+  fmepA: COMBUSTION_ENGINE_DEMO.fmepA,
+  fmepB: COMBUSTION_ENGINE_DEMO.fmepB,
+  fmepC: COMBUSTION_ENGINE_DEMO.fmepC,
+  fmepD: COMBUSTION_ENGINE_DEMO.fmepD,
+  pumpingMepBar: COMBUSTION_ENGINE_DEMO.pumpingMepBar,
+  sweepKind: "sparkTiming",
+  sweepFrom: 10,
+  sweepTo: 30,
+  sweepSteps: 5,
+};
+/**
  * The bracket demo's scenario body ids, in document order — the two
  * bodies the form's material assignments address (branded ids, the
  * thermal form's DEMO_BODY discipline).
@@ -337,6 +431,7 @@ const DEMO_MODELS = [
   { id: "fire", label: "Stove with fire (combustion, Phase 68)" },
   { id: "engine", label: "Otto engine cycle (combustion, Phase 68)" },
   { id: "bracket", label: "L-bracket (structural, Phase 69)" },
+  { id: "two-stroke", label: "2-stroke engine (assembly + dynamics + cycle)" },
 ] as const;
 
 /** The demo-model selector's id vocabulary. */
@@ -420,6 +515,50 @@ function liveOverlayOf(block: SimResultFieldBlock): LiveFieldOverlay {
 /** Which overlay the viewport paints — the last user action wins. */
 type OverlayMode = "fixture" | "live" | "compare";
 
+/**
+ * The engine sound's render options for a completed run (the audio
+ * stance, stated): any result carrying the `crank-angle`/`pressure`
+ * pair may render — the STOVE and flow families decline on the missing
+ * series alone. The firing rate and the exhaust opening are the RUN's
+ * stance, not the trace's: the 2-stroke demo fires once per revolution
+ * and opens its exhaust PORT (the crown's closed-form crossing of the
+ * port's top edge — computed, never a magic number), its rpm taken from
+ * the run's own crank joint when the coupled result marches the
+ * mechanism, the selected engine stance's authored speed otherwise,
+ * and the authored 6000-rpm demo cadence as the fixture fallback; a
+ * generic Otto fires every TWO revolutions and opens at BDC.
+ */
+function engineWavOptionsForRun(
+  result: SimResult,
+  scenario: SimScenario | null,
+  model: DemoModelId,
+): EngineWavOptions | null {
+  if (engineWavSourceOf(result) === null) return null;
+  const combustion = scenario?.combustion;
+  if (model === "two-stroke") {
+    const speedRpm =
+      crankSpeedRpmOf(result, TWO_STROKE_JOINT_IDS.main) ??
+      (combustion?.mode === "engine" ? combustion.speedRpm : undefined) ??
+      TWO_STROKE_ENGINE_DEFAULTS.speedRpm;
+    const epoAngleDeg = twoStrokeEpoAngleDeg();
+    return engineWavOptionsOf({
+      speedRpm,
+      epoAngleDeg: Number.isFinite(epoAngleDeg)
+        ? epoAngleDeg
+        : ENGINE_WAV_OTTO_EPO_DEG,
+      cycleDeg: ENGINE_WAV_TWO_STROKE_CYCLE_DEG,
+    });
+  }
+  if (combustion?.mode === "engine") {
+    return engineWavOptionsOf({
+      speedRpm: combustion.speedRpm,
+      epoAngleDeg: ENGINE_WAV_OTTO_EPO_DEG,
+      cycleDeg: ENGINE_WAV_OTTO_CYCLE_DEG,
+    });
+  }
+  return null;
+}
+
 /** Derives the diff overlay from an applied comparison diff block. */
 function diffOverlayOf(diff: SimFieldDiff): LiveFieldOverlay {
   const decoded = decodedFieldGrid(diff.block);
@@ -462,9 +601,22 @@ export function SimWorkbenchPage(): ReactElement {
   // --- Phase 68c state (the engine charts) ----------------------------------
   const [engineChart, setEngineChart] =
     useState<ReturnType<typeof engineChartOf>>(null);
+  // --- the engine sound (the audio render's surface) -------------------------
+  // The completed run's render options (its firing stance) and the
+  // play affordance's object URL — both published on the run's commit,
+  // never recomputed per render (the deterministic-WAV discipline).
+  const [engineWavOptions, setEngineWavOptions] =
+    useState<EngineWavOptions | null>(null);
+  const [engineWavUrl, setEngineWavUrl] = useState<string | null>(null);
+  const engineWavUrlRef = useRef<string | null>(null);
+  const [exportedWav, setExportedWav] = useState(0);
   // --- Phase 67c state (the mechanism-motion surface) ------------------------
   const [mechanismMotion, setMechanismMotion] =
     useState<ReturnType<typeof mechanismMotionOf>>(null);
+  // The scrub index BOTH motion surfaces read — the plan-view panel's
+  // range input and the 3D scene's motion projection stay in lockstep
+  // (the scrub law: one committed render per input event).
+  const [motionSample, setMotionSample] = useState(0);
   // --- Phase 63c state ------------------------------------------------------
   const [workingDocument, setWorkingDocument] =
     useState<CadDocument>(DEMO_DOCUMENT);
@@ -528,6 +680,110 @@ export function SimWorkbenchPage(): ReactElement {
     null,
   );
 
+  // A NEW result resets the scrub to the march's start — neither motion
+  // surface animates from a stale sample of a previous run.
+  useEffect(() => {
+    setMotionSample(0);
+  }, [mechanismMotion]);
+
+  /**
+   * Publishes the engine sound's play affordance: the WAV bytes become
+   * one object URL the `<audio>` element plays, the PREVIOUS run's URL
+   * revoked on the same commit (no leaked blobs, no stale clip).
+   */
+  const publishEngineWav = (bytes: Uint8Array<ArrayBuffer> | null): void => {
+    if (engineWavUrlRef.current !== null) {
+      URL.revokeObjectURL(engineWavUrlRef.current);
+      engineWavUrlRef.current = null;
+    }
+    if (bytes === null) {
+      setEngineWavUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: "audio/wav" }));
+    engineWavUrlRef.current = url;
+    setEngineWavUrl(url);
+  };
+
+  // The mounted URL leaves with the page — the same revoke discipline.
+  useEffect(
+    () => () => {
+      if (engineWavUrlRef.current !== null) {
+        URL.revokeObjectURL(engineWavUrlRef.current);
+        engineWavUrlRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // The document's resolved occurrences — the mechanism demos' assembly
+  // records, resolved through the SAME walk the compile's mechanism
+  // wire and the assembly-motion page use. `null` off the mechanism
+  // demos (their documents carry no occurrences to resolve).
+  const mechanismInstances = useMemo(() => {
+    if (demoModel !== "slider" && demoModel !== "two-stroke") return null;
+    const resolution = resolveAssemblyInstances(workingDocument);
+    return resolution.ok ? resolution.instances : null;
+  }, [demoModel, workingDocument]);
+
+  // The resolved placements keyed by root occurrence id — the P_occ
+  // map the per-sample composition corrects against.
+  const mechanismPlacements = useMemo(() => {
+    if (mechanismInstances === null) return null;
+    const placements = new Map<OccurrenceId, PlacementTransform>();
+    for (const instance of mechanismInstances) {
+      const root = instance.path[0];
+      if (root !== undefined) placements.set(root, instance.transform);
+    }
+    return placements;
+  }, [mechanismInstances]);
+
+  // The run's per-sample occurrence transforms: the SAME algebra the
+  // plan view draws, folded onto the real occurrences — one map per
+  // sample, derived once per run.
+  const occurrencePoseSamples = useMemo(
+    () =>
+      mechanismMotion === null || mechanismPlacements === null
+        ? null
+        : mechanismOccurrenceTransforms(mechanismMotion, mechanismPlacements),
+    [mechanismMotion, mechanismPlacements],
+  );
+
+  const motionSampleLast =
+    mechanismMotion === null ? 0 : mechanismMotion.poses.length - 1;
+  const motionSampleClamped = Math.min(
+    Math.max(motionSample, 0),
+    motionSampleLast,
+  );
+
+  // The scrubbed sample's occurrence transforms — the projection's
+  // input AND the machine surface's stamp.
+  const motionTransforms = occurrencePoseSamples?.[motionSampleClamped] ?? null;
+
+  // The REAL scene under the run's motion: the assembly-motion page's
+  // own composition restated over the settled scene — every instanced
+  // body re-projects its settled tessellation through
+  // `projectPlacedInstance` under the scrubbed sample's transform;
+  // un-instanced content and the settled camera pass through. `null`
+  // keeps the settled projection verbatim.
+  const motionProjection = useMemo(() => {
+    if (
+      mechanismMotion === null ||
+      mechanismInstances === null ||
+      motionTransforms === null ||
+      scene === null ||
+      !("bodies" in scene.state.measurement)
+    ) {
+      return null;
+    }
+    return mechanismSceneProjection({
+      instances: mechanismInstances,
+      bodies: scene.state.measurement.bodies,
+      transforms: motionTransforms,
+      source: scene.state.projection,
+    });
+  }, [mechanismMotion, mechanismInstances, motionTransforms, scene]);
+
   useEffect(() => {
     const session = bootRenderFixtureSession(
       {
@@ -552,16 +808,20 @@ export function SimWorkbenchPage(): ReactElement {
         ? FAN_DEMO_BODIES
         : demoModel === "slider"
           ? SLIDER_DEMO_BODIES
-          : demoModel === "bracket"
-            ? BRACKET_DEMO_BODIES
-            : DEMO_BODIES,
+          : demoModel === "two-stroke"
+            ? TWO_STROKE_DEMO_BODIES
+            : demoModel === "bracket"
+              ? BRACKET_DEMO_BODIES
+              : DEMO_BODIES,
       demoModel === "fan"
         ? FAN_DEMO_RENDERABLE
         : demoModel === "slider"
           ? SLIDER_DEMO_RENDERABLE
-          : demoModel === "bracket"
-            ? BRACKET_DEMO_RENDERABLE
-            : DEMO_RENDERABLE,
+          : demoModel === "two-stroke"
+            ? TWO_STROKE_DEMO_RENDERABLE
+            : demoModel === "bracket"
+              ? BRACKET_DEMO_RENDERABLE
+              : DEMO_RENDERABLE,
     );
     // The study's re-drive service rides this session's dispatch.
     dispatchDocumentRef.current = session.dispatchDocument.bind(session);
@@ -662,9 +922,11 @@ export function SimWorkbenchPage(): ReactElement {
         ? FAN_WORKING_DOCUMENT
         : model === "slider"
           ? SLIDER_DEMO_DOCUMENT
-          : model === "bracket"
-            ? BRACKET_DEMO_DOCUMENT
-            : DEMO_DOCUMENT,
+          : model === "two-stroke"
+            ? TWO_STROKE_DEMO_DOCUMENT
+            : model === "bracket"
+              ? BRACKET_DEMO_DOCUMENT
+              : DEMO_DOCUMENT,
     );
     setSelectedScenario(null);
     setOverlay(null);
@@ -672,6 +934,8 @@ export function SimWorkbenchPage(): ReactElement {
     setOverlayMode("fixture");
     setFanChart(null);
     setEngineChart(null);
+    setEngineWavOptions(null);
+    publishEngineWav(null);
     setMechanismMotion(null);
     setGridState("");
     setThermalChainRun("");
@@ -790,7 +1054,9 @@ export function SimWorkbenchPage(): ReactElement {
       ? undefined
       : documentSceneTessellation(bodies);
     const mechanism = isDynamics
-      ? sliderCrankMechanismWire(workingDocument)
+      ? demoModel === "two-stroke"
+        ? twoStrokeMechanismWire(workingDocument)
+        : sliderCrankMechanismWire(workingDocument)
       : undefined;
     let structuralChain: SimStructuralChainInput | undefined;
     if (isStructural) {
@@ -903,7 +1169,25 @@ export function SimWorkbenchPage(): ReactElement {
       setLastResult(outcome.result);
       setFanChart(fanChartOf(outcome.result));
       setEngineChart(engineChartOf(outcome.result));
-      setMechanismMotion(mechanismMotionOf(outcome.result));
+      // The engine sound: the completed run's firing stance decides
+      // whether a clip exists at all (a pressure trace plus a resolvable
+      // cadence) — the export button and the play element both read
+      // these committed options, never a per-render recompute.
+      const wavOptions = engineWavOptionsForRun(
+        outcome.result,
+        selectedScenario,
+        demoModel,
+      );
+      setEngineWavOptions(wavOptions);
+      publishEngineWav(
+        wavOptions === null ? null : engineWavOf(outcome.result, wavOptions),
+      );
+      setMechanismMotion(
+        mechanismMotionOf(
+          outcome.result,
+          demoModel === "two-stroke" ? TWO_STROKE_MECHANISM_SPEC : undefined,
+        ),
+      );
       await refreshRuns(store);
       setRunStatus("completed");
       setSimError("");
@@ -966,6 +1250,15 @@ export function SimWorkbenchPage(): ReactElement {
       },
     ]);
     setExportedCsv((count) => count + 1);
+  };
+
+  /** Exports the last completed run's engine sound as a .wav. */
+  const onExportWav = (): void => {
+    if (lastResult === null || engineWavOptions === null) return;
+    const file = exportSimResultCombustionWav(lastResult, engineWavOptions);
+    if (file === null) return;
+    downloadSimExportFiles([file]);
+    setExportedWav((count) => count + 1);
   };
 
   /**
@@ -1416,6 +1709,8 @@ export function SimWorkbenchPage(): ReactElement {
       data-sim-served-backend={lastResult?.summary.servedBackend ?? ""}
       data-sim-export-vti={String(exportedVti)}
       data-sim-export-csv={String(exportedCsv)}
+      data-sim-export-wav={String(exportedWav)}
+      data-sim-engine-wav={engineWavUrl === null ? "" : "ready"}
       data-sim-live-field={liveOverlay === null ? "" : liveOverlay.fieldId}
       data-sim-compare-status={compareStatus}
       data-sim-compare-runs={`a:${compareRunA}|b:${compareRunB}`}
@@ -1450,6 +1745,11 @@ export function SimWorkbenchPage(): ReactElement {
             : String(engineChart.torque.knockBoundary)
       }
       data-sim-motion={mechanismMotion === null ? "" : "ready"}
+      data-sim-motion-scene={
+        motionProjection !== null && motionTransforms !== null
+          ? mechanismSceneStamp(motionTransforms)
+          : ""
+      }
       data-sim-structural-field={
         lastResult !== null &&
         lastResult.fields.some((field) => field.id === "displacement")
@@ -1645,7 +1945,7 @@ export function SimWorkbenchPage(): ReactElement {
             </div>
           ) : (
             <CadScene
-              projection={scene.state.projection}
+              projection={motionProjection ?? scene.state.projection}
               onSettled={() => {
                 const root = document.getElementById(ROOT_ID);
                 root?.setAttribute(
@@ -1698,6 +1998,7 @@ export function SimWorkbenchPage(): ReactElement {
           <fieldset className="space-y-2 text-sm">
             <legend className="font-medium">Flow scenario (Phase 63)</legend>
             {demoModel === "slider" ||
+            demoModel === "two-stroke" ||
             demoModel === "fire" ||
             demoModel === "engine" ||
             demoModel === "bracket" ? null : (
@@ -1734,6 +2035,40 @@ export function SimWorkbenchPage(): ReactElement {
                   submitLabel="Save dynamics scenario"
                   onSubmitScenario={onSaveScenario}
                 />
+              </fieldset>
+            ) : demoModel === "two-stroke" ? (
+              <fieldset className="space-y-2 border-t pt-2">
+                <legend className="font-medium">
+                  2-stroke engine — the crank mechanism (Phase 67) and the 0D
+                  cycle (Phase 68)
+                </legend>
+                <DynamicsScenarioForm
+                  motorJointId={TWO_STROKE_JOINT_IDS.main}
+                  defaultValues={TWO_STROKE_DYNAMICS_DEFAULTS}
+                  motorOptions={workingDocument.motors.map(
+                    (motor): DynamicsMotorOption => ({
+                      value: motor.id,
+                      label: `${motor.name} (${motor.kind})`,
+                    }),
+                  )}
+                  submitLabel="Save dynamics scenario"
+                  onSubmitScenario={onSaveScenario}
+                />
+                <CombustionEngineForm
+                  defaultValues={TWO_STROKE_ENGINE_DEFAULTS}
+                  submitLabel="Save cycle scenario"
+                  onSubmitScenario={onSaveScenario}
+                />
+                <button
+                  id="workbench-sim-save-coupled-scenario"
+                  type="button"
+                  className="w-full border px-2 py-1"
+                  onClick={() => {
+                    void onSaveScenario(twoStrokeCoupledScenarioDraft());
+                  }}
+                >
+                  Save the coupled engine scenario
+                </button>
               </fieldset>
             ) : demoModel === "fire" ? (
               <fieldset className="space-y-2 border-t pt-2">
@@ -1838,7 +2173,11 @@ export function SimWorkbenchPage(): ReactElement {
               <EngineChartPanel chart={engineChart} />
             ) : null}
             {mechanismMotion !== null ? (
-              <MechanismMotionPanel motion={mechanismMotion} />
+              <MechanismMotionPanel
+                motion={mechanismMotion}
+                sample={motionSampleClamped}
+                onSample={setMotionSample}
+              />
             ) : null}
             <div className="space-y-1">
               <button
@@ -1879,6 +2218,27 @@ export function SimWorkbenchPage(): ReactElement {
               >
                 Export force-history CSV
               </button>
+              <button
+                id="workbench-sim-export-wav"
+                type="button"
+                className="w-full border px-2 py-1"
+                disabled={lastResult === null || engineWavOptions === null}
+                onClick={onExportWav}
+              >
+                Export engine sound .wav
+              </button>
+              {engineWavUrl === null ? null : (
+                // The play affordance: the committed run's clip on a
+                // plain audio element — the object URL publishes on the
+                // run's commit and revokes on the next (never a leak).
+                <audio
+                  className="w-full"
+                  controls
+                  src={engineWavUrl}
+                  aria-label="Engine sound — the last run's cylinder pressure trace rendered as audio"
+                  data-testid="workbench-sim-engine-wav"
+                />
+              )}
               {lastResult !== null &&
               lastResult.fields.some((field) => field.id === "displacement") ? (
                 <fieldset className="space-y-1 border-t pt-2">

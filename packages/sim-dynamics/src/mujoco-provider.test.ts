@@ -509,11 +509,15 @@ gate("the MuJoCo provider's mapping pins", () => {
     expect(motor.error.message).toContain("motor rides joint");
   });
 
-  it("declines an initially-unclosed loop (no projection — stated difference)", async () => {
+  it("builds an initially-offset loop (the rest convention: authored pose is the zero station)", async () => {
     const engine = await createMujocoDynamicsEngine();
     expect(engine.ok).toBe(true);
     if (!engine.ok) return;
     // Same loop as above but b's anchor 1 mm off the closed point.
+    // Under the zero-station convention the rows share with the mate
+    // solver, the authored pose IS the rest — a 1 mm offset is a
+    // different (consistent) mechanism, not an "unclosed" one, so the
+    // build accepts it; the equalities hold the captured rest.
     const built = engine.value.build({
       occurrences: [
         {
@@ -573,10 +577,7 @@ gate("the MuJoCo provider's mapping pins", () => {
       grounded: ["frame"],
       gravityMPerS2: [0, 0, 0],
     });
-    expect(built.ok).toBe(false);
-    if (built.ok) return;
-    expect(built.error.code).toBe("sim/loop-unresolved");
-    expect(built.error.message).toContain("does not project");
+    expect(built.ok).toBe(true);
   });
 });
 

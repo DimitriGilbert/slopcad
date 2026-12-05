@@ -810,6 +810,12 @@
           ]
         },
         {
+          "value": "Engine sound — the last run's cylinder pressure trace rendered as audio",
+          "files": [
+            "apps/web/src/sim-workbench/SimWorkbenchPage.tsx"
+          ]
+        },
+        {
           "value": "Explode factor",
           "files": [
             "apps/web/src/cad-workbench/assembly-motion-workbench.tsx"
@@ -4647,6 +4653,25 @@
       ]
     },
     {
+      "attribute": "data-sim-engine-wav",
+      "origin": "jsx",
+      "values": [
+        {
+          "value": "",
+          "files": [
+            "apps/web/src/sim-workbench/SimWorkbenchPage.tsx"
+          ]
+        },
+        {
+          "value": "ready",
+          "files": [
+            "apps/web/src/sim-workbench/SimWorkbenchPage.tsx"
+          ]
+        }
+      ],
+      "dynamicFiles": []
+    },
+    {
       "attribute": "data-sim-export-csv",
       "origin": "jsx",
       "values": [],
@@ -4656,6 +4681,14 @@
     },
     {
       "attribute": "data-sim-export-vti",
+      "origin": "jsx",
+      "values": [],
+      "dynamicFiles": [
+        "apps/web/src/sim-workbench/SimWorkbenchPage.tsx"
+      ]
+    },
+    {
+      "attribute": "data-sim-export-wav",
       "origin": "jsx",
       "values": [],
       "dynamicFiles": [
@@ -4859,6 +4892,21 @@
       "values": [],
       "dynamicFiles": [
         "apps/web/src/sim-workbench/mechanism-motion.tsx"
+      ]
+    },
+    {
+      "attribute": "data-sim-motion-scene",
+      "origin": "jsx",
+      "values": [
+        {
+          "value": "",
+          "files": [
+            "apps/web/src/sim-workbench/SimWorkbenchPage.tsx"
+          ]
+        }
+      ],
+      "dynamicFiles": [
+        "apps/web/src/sim-workbench/SimWorkbenchPage.tsx"
       ]
     },
     {
@@ -8091,6 +8139,12 @@
           "value": "workbench-sim-engine-chart-headline",
           "files": [
             "apps/web/src/sim-workbench/engine-chart.tsx"
+          ]
+        },
+        {
+          "value": "workbench-sim-engine-wav",
+          "files": [
+            "apps/web/src/sim-workbench/SimWorkbenchPage.tsx"
           ]
         },
         {

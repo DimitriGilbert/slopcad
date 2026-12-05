@@ -20,6 +20,9 @@
     "./cadjsx/slider-crank": {
       "default": "./src/cadjsx/slider-crank.tsx"
     },
+    "./cadjsx/two-stroke-engine": {
+      "default": "./src/cadjsx/two-stroke-engine.tsx"
+    },
     "./cadjsx/bracket": {
       "default": "./src/cadjsx/bracket.tsx"
     },

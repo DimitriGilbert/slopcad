@@ -127,6 +127,16 @@ export {
   projectSimResult,
 } from "./units";
 export {
+  type CompiledSimDynamicsChamber,
+  type SimChamberAdvanceInput,
+  type SimChamberLoad,
+  type SimChamberMechanismState,
+  type SimChamberModel,
+  type SimChamberModelFactory,
+  type SimChamberStep,
+  type SimChamberTelemetry,
+} from "./sim-chamber";
+export {
   type SimHistorySeries,
   type SimResult,
   type SimResultCampaignTag,

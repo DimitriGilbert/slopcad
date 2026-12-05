@@ -170,6 +170,12 @@ export {
   type OttoSweepRow,
 } from "./engine-sweeps";
 export {
+  CHAMBER_SUBSTEPS_PER_STEP,
+  createTwoStrokeChamberModel,
+  PORT_DISCHARGE_COEFFICIENT,
+  TWO_STROKE_CHAMBER_MODEL_ID,
+} from "./engine-chamber";
+export {
   COMBUSTION_PREVIEW_CHUNK_MAX_VALUES,
   COMBUSTION_PRESSURE_TRACE_FIELD_ID,
   COMBUSTION_SIM_ENGINE_ID,

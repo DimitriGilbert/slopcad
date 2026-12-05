@@ -26,7 +26,10 @@ import {
   type ExpressionNode,
   extractExpressionDependencies,
 } from "./expression";
-import { evaluateExpression } from "./expression-evaluator";
+import {
+  type ExpressionEvaluationError,
+  evaluateExpression,
+} from "./expression-evaluator";
 import { type ParameterId } from "./ids";
 import {
   findParameterByName,
@@ -125,6 +128,14 @@ export interface ParameterExpressionCommit {
    * produced.
    */
   readonly stale: readonly ParameterId[];
+  /**
+   * The structured evaluation failure each reached-but-failed stale
+   * parameter reported (parameters that could not be re-derived because a
+   * pre-existing cycle blocked them carry no entry — there is no
+   * evaluation verdict to report). Lets the caller answer WHY a cache
+   * stayed stale instead of re-deriving the failure.
+   */
+  readonly failures: ReadonlyMap<ParameterId, ExpressionEvaluationError>;
 }
 
 /**
@@ -174,6 +185,7 @@ function recomputeAll(
   );
   const byName = new Map(collection.parameters.map((p) => [p.name, p]));
   const stale: ParameterId[] = [];
+  const failures = new Map<ParameterId, ExpressionEvaluationError>();
 
   // Ordering constraints among the driven parameters only: an edge to a
   // literal carries no ordering (the literal's value is already settled).
@@ -215,6 +227,7 @@ function recomputeAll(
       working.set(id, evaluated.value);
     } else {
       stale.push(id);
+      failures.set(id, evaluated.error);
     }
     for (const dependent of dependents.get(id) ?? []) {
       const next = (indegree.get(dependent) ?? 0) - 1;
@@ -249,6 +262,7 @@ function recomputeAll(
       parameters: Object.freeze(parameters),
     }),
     stale: Object.freeze(stale),
+    failures,
   };
 }
 
@@ -268,9 +282,18 @@ function recomputeAll(
  * The recompute covers every expression-driven parameter, not only the
  * target's transitive dependents: one uniform topological pass, so a commit
  * deterministically heals pre-existing staleness instead of leaving values
- * whose freshness depends on edit history. Failures are warning-level (see
- * {@link ParameterExpressionCommit.stale}); the install itself never fails
- * on an evaluation.
+ * whose freshness depends on edit history.
+ *
+ * Failures split by WHOSE value cannot be produced: a DEPENDENT's stale
+ * cache is warning-level (see {@link ParameterExpressionCommit.stale}) —
+ * the honest cascade of a failure the write did not author. The TARGET's
+ * own failure is the write's error, and is refused BEFORE the install is
+ * reported: an expression that produces no value at the document's current
+ * state (a dimension mismatch like `boreRadius - 0.5`, a division by zero,
+ * an unsatisfiable function) must never land as a definition that silently
+ * keeps the old cache — the caller gets the evaluation's own message
+ * (`parameter/evaluation-failed`). Clearing (`expression: null`) never
+ * reaches this gate.
  */
 export function installParameterExpression(
   collection: ParameterCollection,
@@ -306,5 +329,17 @@ export function installParameterExpression(
       );
     }
   }
-  return ok(recomputeAll(installed.value));
+  const committed = recomputeAll(installed.value);
+  if (expression !== null && committed.stale.includes(id)) {
+    const reason = committed.failures.get(id);
+    return fail({
+      code: PARAMETER_ERROR_CODES.evaluationFailed,
+      message: `The expression for "${target.name}" produces no value at the document's current state: ${
+        reason?.message ??
+        "it sits downstream of a pre-existing reference cycle and its value cannot be re-derived."
+      }`,
+      input: expression,
+    });
+  }
+  return ok(committed);
 }

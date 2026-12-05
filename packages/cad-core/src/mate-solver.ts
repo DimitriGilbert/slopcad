@@ -8,12 +8,21 @@
  *
  * Mates-without-motion first: the solver drives every free occurrence's
  * 6-DOF pose to a residual-stationary point of the mate residuals, with
- * each joint holding its zero station (the moved occurrence's frame
- * anchored at the joint frame — the joint-frame convention the motion
- * algebra of `mates.ts` pivots about). Remaining-DOF MOTION — dragging
- * along the joints' granted directions — is Phase 52's surface; what this
- * module contributes to it is the DOF table, the joint-frame convention,
- * and the motion transform already exported there.
+ * each joint holding its zero station — the RELATIVE pose the joint's
+ * remaining-DOF algebra conjugates about. A joint record carries no
+ * child-side frame: its zero station is the relative placement the input
+ * placements capture (the chain convention of `mates.ts`'s
+ * `jointMotionTransform` and the dynamics door's `B` —
+ * `W_moved = W_base ∘ T(o) ∘ Free(q) ∘ B` with `B` derived from the
+ * initial placements). The joint rows therefore measure the joint-frame
+ * error transform against the kind's `Free(q)` family and vanish for
+ * every pose the joint permits — they constrain DEVIATION from the
+ * authored rest pose, never an absolute "moved ẑ ∥ axis" pose that would
+ * mis-pose a body authored with any other local orientation.
+ * Remaining-DOF MOTION — dragging along the joints' granted
+ * directions — is Phase 52's surface; what this module contributes to it
+ * is the DOF table, the joint-frame convention, and the motion
+ * transform already exported there.
  *
  * ## Determinism is the contract
  *
@@ -329,75 +338,101 @@ function mateResidualRows(
   }
 }
 
+/** The inverse of a rigid placement (the rotation's transpose). */
+function inversePlacement(transform: PlacementTransform): PlacementTransform {
+  const rotation = transposePlacementRotation(transform.rotation);
+  return {
+    rotation,
+    translation: applyRotation(rotation, [
+      -transform.translation[0],
+      -transform.translation[1],
+      -transform.translation[2],
+    ]),
+  };
+}
+
 /**
- * One joint's residual rows at its zero station, evaluated from the base
- * pose and the moved pose. The row count per kind matches the
- * joint's DOF table exactly (6 rows removed minus the granted DOF):
- * rigid 6, revolute 5, slider 5, cylindrical 4, planar 3, ball 3.
+ * One joint's residual rows at its zero station, evaluated from the
+ * base pose, the moved pose, and the pair's REST relative transform —
+ * `restInverse` is `(W_base0⁻¹ ∘ W_moved0)⁻¹` over the input
+ * placements, the chain convention's captured `B` (the joint record
+ * carries no child-side frame; the child's authored local orientation
+ * is the rest, never an assumed ẑ ∥ axis).
+ *
+ * The rows measure the joint-frame error transform
+ * `F = T(−o) ∘ C ∘ C0⁻¹ ∘ T(o)`, where `C = W_base⁻¹ ∘ W_moved` is the
+ * current relative pose (base-local), `C0` its rest, and `o` the frame
+ * origin — against the joint kind's granted `Free(q)` family of
+ * `jointMotionTransform` (`W_moved = W_base ∘ T(o) ∘ Free(q) ∘ B`):
+ * on every station the joint allows, `F` equals `Free(q)` exactly, so
+ * the rows vanish there and measure only violation. The frame shares
+ * the base's orientation (the translation-only conjugation), so `F`'s
+ * rotation is `E = C ∘ C0⁻¹`'s and its translation is
+ * `E.t + E.R·o − o`.
+ *
+ * The row count per kind matches the joint's DOF table exactly (6 rows
+ * removed minus the granted DOF): rigid 6, revolute 5, slider 5,
+ * cylindrical 4, planar 3, ball 3.
  */
 function jointResidualRows(
   joint: DocumentJoint,
   basePose: PlacementTransform,
   movedPose: PlacementTransform,
+  restInverse: PlacementTransform,
 ): number[] {
   const frameOrigin = joint.frame?.origin ?? [0, 0, 0];
-  const frameAxisLocal = joint.frame?.axis
-    ? normalizeJointAxis(joint.frame.axis)
-    : ([0, 0, 1] as const);
-  const worldAxis = applyRotation(basePose.rotation, frameAxisLocal);
-  const worldOrigin: DatumVec3 = [
-    basePose.translation[0] +
-      basePose.rotation[0] * frameOrigin[0] +
-      basePose.rotation[1] * frameOrigin[1] +
-      basePose.rotation[2] * frameOrigin[2],
-    basePose.translation[1] +
-      basePose.rotation[3] * frameOrigin[0] +
-      basePose.rotation[4] * frameOrigin[1] +
-      basePose.rotation[5] * frameOrigin[2],
-    basePose.translation[2] +
-      basePose.rotation[6] * frameOrigin[0] +
-      basePose.rotation[7] * frameOrigin[1] +
-      basePose.rotation[8] * frameOrigin[2],
+  const axis =
+    joint.frame?.axis !== undefined
+      ? normalizeJointAxis(joint.frame.axis)
+      : ([0, 0, 1] as const);
+  const relative = composePlacementTransforms(
+    inversePlacement(basePose),
+    movedPose,
+  );
+  const error = composePlacementTransforms(relative, restInverse);
+  const rotatedOrigin = applyRotation(error.rotation, frameOrigin);
+  const fTranslation: DatumVec3 = [
+    error.translation[0] + rotatedOrigin[0] - frameOrigin[0],
+    error.translation[1] + rotatedOrigin[1] - frameOrigin[1],
+    error.translation[2] + rotatedOrigin[2] - frameOrigin[2],
   ];
-  const movedZ = applyRotation(movedPose.rotation, [0, 0, 1]);
-  const movedX = applyRotation(movedPose.rotation, [1, 0, 0]);
-  const [e1, e2] = auxiliaryBasis(worldAxis);
-  const delta: DatumVec3 = [
-    movedPose.translation[0] - worldOrigin[0],
-    movedPose.translation[1] - worldOrigin[1],
-    movedPose.translation[2] - worldOrigin[2],
-  ];
-  const tilt = cross3(worldAxis, movedZ);
+  const [e1, e2] = auxiliaryBasis(axis);
+  const tilt = cross3(axis, applyRotation(error.rotation, axis));
+  const roll = dot3(applyRotation(error.rotation, e1), e2);
   const rows: number[] = [];
   switch (joint.kind) {
     case "rigid":
-      rows.push(delta[0], delta[1], delta[2]);
-      rows.push(dot3(tilt, e1), dot3(tilt, e2), dot3(movedX, e1));
+      rows.push(fTranslation[0], fTranslation[1], fTranslation[2]);
+      rows.push(dot3(tilt, e1), dot3(tilt, e2), roll);
       break;
     case "revolute":
-      // Position pinned at the joint origin; tilt removed; roll and
-      // nothing else free.
-      rows.push(dot3(delta, e1), dot3(delta, e2), dot3(delta, worldAxis));
+      // Pure rotation about the frame origin free; translation and
+      // tilt removed.
+      rows.push(
+        dot3(fTranslation, e1),
+        dot3(fTranslation, e2),
+        dot3(fTranslation, axis),
+      );
       rows.push(dot3(tilt, e1), dot3(tilt, e2));
       break;
     case "slider":
       // Slide along the axis free; rotation fully pinned.
-      rows.push(dot3(delta, e1), dot3(delta, e2));
-      rows.push(dot3(tilt, e1), dot3(tilt, e2), dot3(movedX, e1));
+      rows.push(dot3(fTranslation, e1), dot3(fTranslation, e2));
+      rows.push(dot3(tilt, e1), dot3(tilt, e2), roll);
       break;
     case "cylindrical":
       // Slide and roll free; tilt and radial offset removed.
-      rows.push(dot3(delta, e1), dot3(delta, e2));
+      rows.push(dot3(fTranslation, e1), dot3(fTranslation, e2));
       rows.push(dot3(tilt, e1), dot3(tilt, e2));
       break;
     case "planar":
       // In-plane slide and spin free; normal offset and tilt removed.
-      rows.push(dot3(delta, worldAxis));
+      rows.push(dot3(fTranslation, axis));
       rows.push(dot3(tilt, e1), dot3(tilt, e2));
       break;
     case "ball":
       // Centre pinned; rotation free.
-      rows.push(delta[0], delta[1], delta[2]);
+      rows.push(fTranslation[0], fTranslation[1], fTranslation[2]);
       break;
   }
   return rows;
@@ -600,6 +635,24 @@ export function solveAssemblyMates(
     };
   }
 
+  // Each joint's REST relative transform — `(W_base0⁻¹ ∘ W_moved0)⁻¹`
+  // over the input placements — captured once (the chain convention's
+  // `B`): the residual rows measure the joint-frame error against it.
+  // Both endpoints' initials exist — the unresolved gate above
+  // guarantees it.
+  const restInverses = new Map<string, PlacementTransform>();
+  for (const joint of input.joints) {
+    const base0 = input.initial.get(joint.baseOccurrenceId);
+    const moved0 = input.initial.get(joint.occurrenceId);
+    if (base0 === undefined || moved0 === undefined) continue;
+    restInverses.set(
+      joint.id,
+      inversePlacement(
+        composePlacementTransforms(inversePlacement(base0), moved0),
+      ),
+    );
+  }
+
   const grounded = new Set(input.grounded);
   const freeIds: OccurrenceId[] = [];
   const freeInitial: PlacementTransform[] = [];
@@ -675,6 +728,10 @@ export function solveAssemblyMates(
             parameters,
             joint.occurrenceId,
           ),
+          // Unreachable fallback (the unresolved gate guarantees both
+          // endpoints' initials, hence the entry): identity rest keeps
+          // the row count stable by construction.
+          restInverses.get(joint.id) ?? IDENTITY_PLACEMENT_TRANSFORM,
         ),
       );
     }

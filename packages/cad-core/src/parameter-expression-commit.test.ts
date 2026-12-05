@@ -10,8 +10,10 @@
  * - the refusals — unknown identifiers named, closing cycles listed by
  *   chain — with the document left untouched;
  * - the recompute: multi-level transitive re-drive in ONE application,
- *   deterministic topological order, and the warning-level honesty of a
- *   dependent whose evaluation fails (prior cache kept, install succeeds);
+ *   deterministic topological order, the warning-level honesty of a
+ *   DEPENDENT whose evaluation fails (prior cache kept, install
+ *   succeeds), and the refused honesty of the WRITE's own target failing
+ *   to evaluate (`parameter/evaluation-failed`, nothing installed);
  * - the wire: strict `parseCommand` form rules and `serializeCommand`
  *   round-trips (old commands byte-stable, no `expression` key);
  * - the native format: a log carrying expression payloads replays and
@@ -281,15 +283,34 @@ describe("the expression-commit refusals", () => {
 });
 
 describe("the recompute's warning-level honesty", () => {
-  it("a dependent whose evaluation fails keeps its prior cache; the install succeeds", () => {
+  it("a dependent whose evaluation fails keeps its prior cache; the write's own target refuses", () => {
     let document = chainDocument();
-    document = requireOk(applyCommand(document, define(bId, "a * 2")), "b");
-    // sqrt of a length is dimensionally inexpressible: the evaluator fails.
+    // b = a^2 is an AREA (4 mm²) so c = sqrt(b) installs cleanly as a
+    // length (2 mm) — the failing state must be reached THROUGH a
+    // dependency change, since the gate refuses a write whose target
+    // cannot evaluate.
+    document = requireOk(applyCommand(document, define(bId, "a ^ 2")), "b");
     document = requireOk(applyCommand(document, define(cId, "sqrt(b)")), "c");
-    // The install SUCCEEDED (c's expression is stored); the cache could not
-    // be re-derived and stayed at its prior value — never fabricated.
-    expect(parameterOf(document, cId).expressionText).toBe("sqrt(b)");
-    expect(parameterOf(document, cId).value.value).toBe(8);
+    expect(parameterOf(document, cId).value.value).toBe(2);
+
+    // Redefining b as a length expression makes c's sqrt dimensionally
+    // inexpressible: the DEPENDENT keeps its prior cache (never
+    // fabricated) and is named stale — the warning-level half. The
+    // commit's failures map carries the evaluator's own verdict.
+    const commit = requireOk(
+      installParameterExpression(
+        document.parameters,
+        bId,
+        requireExpression("a * 2"),
+      ),
+      "the b re-commit",
+    );
+    expect(commit.stale).toEqual([cId]);
+    expect(commit.failures.get(cId)?.code).toBe(
+      "expression/invalid-sqrt-dimension",
+    );
+    document = { ...document, parameters: commit.collection };
+    expect(parameterOf(document, cId).value.value).toBe(2);
 
     // A dependent OF the failed parameter evaluates against the kept cache.
     document = requireOk(
@@ -302,56 +323,75 @@ describe("the recompute's warning-level honesty", () => {
       }),
       "d",
     );
-    expect(parameterOf(document, dId).value.value).toBe(16);
+    expect(parameterOf(document, dId).value.value).toBe(4);
 
-    // Re-committing d under the still-failing c: the failure CASCADES — c
-    // keeps its cache, and d (reading it) fails dimensionally too, so both
-    // are named stale and both keep their prior values. Warning-level, by
-    // contract: no throw, no fabricated value.
-    const commit = requireOk(
-      installParameterExpression(
-        document.parameters,
-        dId,
-        requireExpression("c + 1"),
-      ),
-      "the d re-commit",
+    // The TARGET's own evaluation failure is refused outright: d = c + 1
+    // adds a dimensionless literal to the kept length cache, so the
+    // install returns `parameter/evaluation-failed` and installs NOTHING
+    // — never an ok:true beside a silently stale value.
+    const refused = installParameterExpression(
+      document.parameters,
+      dId,
+      requireExpression("c + 1"),
     );
-    expect(commit.stale).toEqual([cId, dId]);
-    expect(
-      parameterOf({ parameters: commit.collection } as CadDocument, dId).value
-        .value,
-    ).toBe(16);
+    expect(refused.ok).toBe(false);
+    if (refused.ok) throw new Error("The d re-commit should have refused.");
+    expect(refused.error.code).toBe(PARAMETER_ERROR_CODES.evaluationFailed);
+    expect(parameterOf(document, dId).expressionText).toBe("c * 2");
 
-    // Healing the root (a = 3mm re-derives b = 6) re-drives the chain in
-    // one application: c = sqrt(6mm) still fails and keeps its cache, and
-    // d (= c * 2) re-derives against that KEPT cache — the honest cascade,
-    // never a fabricated c.
+    // Healing the root (b back to an area) re-drives the chain in one
+    // application: c = sqrt(4 mm²) = 2 mm, d = c * 2 = 4 mm — the honest
+    // cascade, never a fabricated c.
     const healed = requireOk(
-      applyCommand(document, define(aId, "3mm")),
+      applyCommand(document, define(bId, "a ^ 2")),
       "the heal",
     );
-    expect(parameterOf(healed, bId).value.value).toBe(6);
-    expect(parameterOf(healed, cId).value.value).toBe(8);
-    expect(parameterOf(healed, dId).value.value).toBe(16);
+    expect(parameterOf(healed, bId).value.dimension).toBe("area");
+    expect(parameterOf(healed, cId).value.value).toBe(2);
+    expect(parameterOf(healed, dId).value.value).toBe(4);
+  });
+
+  it("a define whose own expression cannot evaluate refuses with parameter/evaluation-failed", () => {
+    const document = chainDocument();
+    // The reported gap verbatim: a length minus a bare (dimensionless)
+    // literal has no value in the dimension algebra. The command refuses
+    // — the document keeps the parameter's literal and stores no
+    // half-installed expression.
+    const result = applyCommand(document, define(bId, "a - 0.5"));
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error("The a - 0.5 define should have refused.");
+    expect(result.error.code).toBe(PARAMETER_ERROR_CODES.evaluationFailed);
+    expect(result.error.message).toContain('"b"');
+    expect(result.error.message).toContain("dimensionless");
+    expect(parameterOf(document, bId).expressionText).toBeNull();
+    expect(parameterOf(document, bId).value.value).toBe(4);
+
+    // The same expression WITH the literal's unit evaluates correctly.
+    const applied = requireOk(
+      applyCommand(document, define(bId, "a - 0.5mm")),
+      "the unit-carrying define",
+    );
+    expect(parameterOf(applied, bId).value.value).toBe(1.5);
   });
 
   it("the substrate's stale list names the parameters that kept their caches", () => {
     let document = chainDocument();
-    document = requireOk(applyCommand(document, define(bId, "a * 2")), "b");
+    document = requireOk(applyCommand(document, define(bId, "a ^ 2")), "b");
     document = requireOk(applyCommand(document, define(cId, "sqrt(b)")), "c");
     const commit = requireOk(
       installParameterExpression(
         document.parameters,
-        aId,
-        requireExpression("2mm"),
+        bId,
+        requireExpression("a * 2"),
       ),
-      "the a re-commit",
+      "the b re-commit",
     );
-    // b re-derives fine; c keeps its cache and is named.
+    // b re-derives to a length; c's sqrt is now inexpressible — the cache
+    // is kept and c is named, never fabricated.
     expect(commit.stale).toEqual([cId]);
     const healed: CadDocument = { ...document, parameters: commit.collection };
     expect(parameterOf(healed, bId).value.value).toBe(4);
-    expect(parameterOf(healed, cId).value.value).toBe(8);
+    expect(parameterOf(healed, cId).value.value).toBe(2);
   });
 });
 
@@ -532,7 +572,7 @@ describe("the native format with expression payloads", () => {
     expect(parameterOf(undone.document, dId).value.value).toBe(10);
   });
 
-  it("migrates v6- through v10-stamped files (identity steps) and keeps v11 native", () => {
+  it("migrates v6- through v11-stamped files (identity steps) and keeps v12 native", () => {
     const session = expressionSession();
     const native = requireOk(
       createNativeCadDocument(session.document),
@@ -540,16 +580,17 @@ describe("the native format with expression payloads", () => {
     );
     const serialized = serializeNativeCadDocument(native);
     const text = stringifyNativeCadDocument(serialized);
-    expect(readNativeFormatVersion(JSON.parse(text))).toBe(11);
+    expect(readNativeFormatVersion(JSON.parse(text))).toBe(12);
 
-    // The same content stamped 6, 7, 8, 9, or 10 migrates (the identity)
-    // and re-stamps 11 — the vocabulary-growth steps rewrite nothing.
+    // The same content stamped 6, 7, 8, 9, 10, or 11 migrates (the
+    // identity) and re-stamps 12 — the vocabulary-growth steps rewrite
+    // nothing.
     const asV6 = {
       ...(JSON.parse(text) as Record<string, unknown>),
       formatVersion: 6,
     };
     const migrated = requireOk(migrateNativeCadDocument(asV6), "the migration");
-    expect(readNativeFormatVersion(migrated)).toBe(11);
+    expect(readNativeFormatVersion(migrated)).toBe(12);
     const asV7 = {
       ...(JSON.parse(text) as Record<string, unknown>),
       formatVersion: 7,
@@ -558,7 +599,7 @@ describe("the native format with expression payloads", () => {
       migrateNativeCadDocument(asV7),
       "the v7 migration",
     );
-    expect(readNativeFormatVersion(migratedV7)).toBe(11);
+    expect(readNativeFormatVersion(migratedV7)).toBe(12);
     const asV8 = {
       ...(JSON.parse(text) as Record<string, unknown>),
       formatVersion: 8,
@@ -567,7 +608,7 @@ describe("the native format with expression payloads", () => {
       migrateNativeCadDocument(asV8),
       "the v8 migration",
     );
-    expect(readNativeFormatVersion(migratedV8)).toBe(11);
+    expect(readNativeFormatVersion(migratedV8)).toBe(12);
     const asV9 = {
       ...(JSON.parse(text) as Record<string, unknown>),
       formatVersion: 9,
@@ -576,7 +617,7 @@ describe("the native format with expression payloads", () => {
       migrateNativeCadDocument(asV9),
       "the v9 migration",
     );
-    expect(readNativeFormatVersion(migratedV9)).toBe(11);
+    expect(readNativeFormatVersion(migratedV9)).toBe(12);
     const asV10 = {
       ...(JSON.parse(text) as Record<string, unknown>),
       formatVersion: 10,
@@ -585,7 +626,16 @@ describe("the native format with expression payloads", () => {
       migrateNativeCadDocument(asV10),
       "the v10 migration",
     );
-    expect(readNativeFormatVersion(migratedV10)).toBe(11);
+    expect(readNativeFormatVersion(migratedV10)).toBe(12);
+    const asV11 = {
+      ...(JSON.parse(text) as Record<string, unknown>),
+      formatVersion: 11,
+    };
+    const migratedV11 = requireOk(
+      migrateNativeCadDocument(asV11),
+      "the v11 migration",
+    );
+    expect(readNativeFormatVersion(migratedV11)).toBe(12);
     const reparsed = requireOk(
       parseNativeCadDocumentFromBytes(
         encodeNativeCadDocument({

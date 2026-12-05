@@ -54,6 +54,17 @@ Command types and their required fields:
 | body.create | id, name | optional kind |
 | body.update | id + at least one of name/visible/isolated/appearance/faceAppearances | use visible:false to hide a body — there is NO body.delete |
 | sketch.create | id, name, sketch | sketch = { formatVersion: 2, workplane, entities, constraints } |
+| sketch.update | id + name and/or sketch | a payload replace re-drives consuming features |
+| sketch.delete | id | refused while any feature consumes the sketch |
+| occurrence.create | name, source | id optional; source = { kind:"body", bodyId } | { kind:"document", documentId } | { kind:"component", componentId }; optional placement { kind:"identity" } | { kind:"offset", translation:[x,y,z] } | { kind:"datum", datumId, translation? } and bomFlag ∈ default/phantom/purchased |
+| occurrence.update | id + any of name/source/placement/bomFlag | partial update — carried fields only |
+| occurrence.delete | id | refused while any mate or joint addresses it |
+| mate.create | name, kind, first, second | id optional; kind ∈ coincident/concentric/distance/angle/parallel/perpendicular/tangent; endpoints = { occurrenceId, referenceId } (the reference must be a minted reference.create record); distance/angle kinds REQUIRE a finite non-negative value (mm / deg), the other kinds reject one |
+| mate.update | id + any of name/kind/first/second/value | value:null clears a stored value |
+| mate.delete | id | |
+| joint.create | name, kind, baseOccurrenceId, occurrenceId | id optional; kind ∈ rigid/revolute/slider/cylindrical/planar/ball; frame { origin:[x,y,z], axis?:[x,y,z] } is required for every kind EXCEPT rigid (ball takes an origin only — no axis); optional viscousDampingNPerMSPerRad / frictionLossNPerM ≥ 0 |
+| joint.update | id + any field | frame:null clears (legal only merged into kind rigid); friction fields take null to clear |
+| joint.delete | id | |
 | feature.create | id, kind, inputs, outputs | inputs: [{kind:"sketch"|"parameter"|"body"|"feature"|"datum"|"reference", id}...] |
 | feature.update | id + fields | wholesale-replaces kind/inputs/outputs |
 | feature.delete | id | |
@@ -128,6 +139,12 @@ Command types and their required fields:
   \`patternPath\`, \`scale\`, \`split\`, \`thicken\`, \`rib\`, \`sheet\`,
   \`duplicate\`, \`translate\`, \`rotate\` follow the same input rule —
   reference the producing feature ids, never body ids, in inputs.
+- \`translate\` (the move-body op) — inputs: [feature (the producing
+  feature) or body ref, param x, param y, param z] — plus an optional
+  [param axis(1-3, dimensionless), param angle(rad)] pair, so 4 or 6
+  inputs total. \`outputs\` is exactly one NEW body (NEVER the source's
+  body — an in-place translate is display plumbing and moves nothing).
+  Offsets are SIGNED: negative components are legal.
 
 ## Primitives, edge/face ops, and the face pattern
 
@@ -227,7 +244,11 @@ in the batch (creation order = dependency order).
 
 Derived parameters appear in the viewer's Variables panel and recompute
 when their inputs change — this is how the model becomes a parametric
-app. Cycles and unknown identifiers are refused.
+app. Cycles and unknown identifiers are refused — and so is an
+expression that cannot produce a value at the current state: bare
+numbers are DIMENSIONLESS, so \`boreRadius - 0.5\` (length minus a bare
+literal) is refused with \`parameter/evaluation-failed\`; write the
+literal with its unit (\`boreRadius - 0.5mm\`).
 
 ## Worked batch — a hollow cup (the proven pattern)
 

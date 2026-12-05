@@ -387,26 +387,49 @@ describe("constraint reference validation", () => {
       validateConstraintReferences(
         createMidpointConstraint(
           cid("skcon_x"),
-          pointTarget(circleA, "start"),
-          lineB,
+          pointTarget(circleA, "center"),
+          circleB,
         ),
         entities,
       ),
     ).not.toBeNull();
   });
 
-  it("rejects invalid sub-parameters for point targets", () => {
-    // A circle only offers its center; a rectangle has no point targets.
-    expect(
-      validateConstraintReferences(
-        createCoincidentConstraint(
-          cid("skcon_x"),
-          pointTarget(circleA, "start"),
-          pointTarget(circleB, "center"),
+  it("accepts every point-target selector on one-point entities", () => {
+    // A point and a circle offer a single point — the center — so every
+    // declared selector resolves to it (the solver's `pointExpr` and the
+    // presentation's `pointTargetPosition` already map all three the same
+    // way). The decline used to live here: a wire-authored "start"/"end"
+    // passed storage verbatim, then failed parse — the constraint was
+    // silently ignored.
+    for (const point of ["start", "end", "center"] as const) {
+      expect(
+        validateConstraintReferences(
+          createCoincidentConstraint(
+            cid("skcon_x"),
+            pointTarget(circleA, point),
+            pointTarget(circleB, point),
+          ),
+          entities,
         ),
-        entities,
-      ),
-    ).not.toBeNull();
+        `circle.${point}`,
+      ).toBeNull();
+      expect(
+        validateConstraintReferences(
+          createCoincidentConstraint(
+            cid("skcon_x"),
+            pointTarget(pointA, point),
+            pointTarget(circleB, point),
+          ),
+          entities,
+        ),
+        `point.${point}`,
+      ).toBeNull();
+    }
+  });
+
+  it("rejects invalid sub-parameters for point targets", () => {
+    // A rectangle has no point targets at all, and a spline has no center.
     const rectangleEdges = [
       eid("skent_re0"),
       eid("skent_re1"),

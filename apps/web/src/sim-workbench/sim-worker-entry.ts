@@ -37,7 +37,10 @@ import { hostSimWorker } from "@slopcad/sim-core";
 import { isSimWebWorkerMessagePort } from "@slopcad/sim-core";
 import { SIM_WORKER_BOOT_FAILURE_KEY } from "@slopcad/sim-core";
 import { createDefaultSimEngine } from "@slopcad/sim-flow";
-import { createCombustionSimEngine } from "@slopcad/sim-combustion";
+import {
+  createCombustionSimEngine,
+  createTwoStrokeChamberModel,
+} from "@slopcad/sim-combustion";
 import { createDynamicsSimEngine } from "@slopcad/sim-dynamics";
 import { createStructuralSimEngine } from "@slopcad/sim-structural";
 
@@ -86,7 +89,12 @@ const transport: SimWorkerTransport = {
 // misroute).
 function createWorkbenchEngine(): SimEngine {
   const routed = createDefaultSimEngine();
-  const dynamics = createDynamicsSimEngine();
+  // The dynamics engine carries sim-combustion's ported two-stroke
+  // chamber model — the co-simulation provider the chamber-coupled
+  // scenarios need; a bare engine declines them loudly.
+  const dynamics = createDynamicsSimEngine({
+    chamberModelFactory: createTwoStrokeChamberModel,
+  });
   const combustion = createCombustionSimEngine();
   const structural = createStructuralSimEngine();
   return {

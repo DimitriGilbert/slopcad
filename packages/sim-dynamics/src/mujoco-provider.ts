@@ -217,9 +217,12 @@ function prepareMujocoState(
     }
   }
 
-  // --- The initial closure: this provider REQUIRES a closed initial
-  // placement (the reference projects at build; MuJoCo's equalities
-  // would pin the initial offset forever). Declined loudly.
+  // --- The initial closure: under the rest convention the rows share
+  // with the mate solver, the authored placement IS the zero station —
+  // the check is a safeguard for round-off and any future rest source
+  // (the reference engine keeps the identical check; MuJoCo's
+  // equalities then hold the captured rest). Declined loudly if a
+  // residual ever exceeds tolerance.
   if (topology.loopWire.length > 0) {
     const rows: number[] = [];
     for (const wireIndex of topology.loopWire) {
@@ -230,6 +233,7 @@ function prepareMujocoState(
       const baseBody = base >= 0 ? mechanism.bodies[base] : undefined;
       const movedBody = moved >= 0 ? mechanism.bodies[moved] : undefined;
       if (baseBody === undefined || movedBody === undefined) continue;
+      const baseRt = transposeMat3(baseBody.initialR);
       rows.push(
         ...loopRowsAndDuals(
           {
@@ -239,6 +243,11 @@ function prepareMujocoState(
             movedBodyIndex: moved,
             origin: wire.origin ?? [0, 0, 0],
             axis: wire.axis,
+            restRotation: mulMat3(baseRt, movedBody.initialR),
+            restTranslation: mulMat3Vec(
+              baseRt,
+              sub3(movedBody.initialT, baseBody.initialT),
+            ),
             layout: wire.layout,
           },
           { r: baseBody.initialR, t: baseBody.initialT },

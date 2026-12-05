@@ -379,7 +379,9 @@ gate("the cross-tolerance matrix: MuJoCo vs the reference kernel", () => {
           (referenceMotor?.mechanicalWorkJ ?? 0),
       ),
     ).toBeLessThanOrEqual(tolerance.kinetic);
-  }, 30_000);
+    // The 60_000-step twin march is the suite's longest transient — it
+    // races the default 30 s budget under full-repo parallel load.
+  }, 90_000);
 
   it("motor table: the tabulated record settles on its interpolated operating point", async () => {
     const inertia = 0.02;

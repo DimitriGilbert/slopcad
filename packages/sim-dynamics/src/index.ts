@@ -104,6 +104,7 @@ export {
   DYNAMICS_SIM_ENGINE_ID,
   DYNAMICS_SUPPORTED_KINDS,
   createDynamicsSimEngine,
+  type DynamicsSimEngineOptions,
 } from "./sim-engine";
 export type { MechanismTopology, TreeTopologyNode } from "./topology";
 export { mechanismTopology } from "./topology";

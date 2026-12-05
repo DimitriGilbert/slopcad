@@ -63,8 +63,15 @@ import {
   splitSimFieldBlock,
 } from "@slopcad/sim-core";
 import type {
+  SimChamberMechanismState,
+  SimChamberModel,
+  SimChamberModelFactory,
+  SimChamberTelemetry,
+} from "@slopcad/sim-core";
+import type {
   DynamicsBuildInput,
   DynamicsControl,
+  DynamicsLoad,
   DynamicsOccurrenceWire,
   DynamicsStepResult,
 } from "./contract";
@@ -131,6 +138,22 @@ interface JointSampleChannel {
   readonly dissipatedWork: number[];
 }
 
+/** The chamber's per-sample telemetry columns (a coupled run's gas side). */
+interface ChamberSampleChannel {
+  readonly crankAngle: number[];
+  readonly pressure: number[];
+  readonly temperature: number[];
+  readonly mass: number[];
+  readonly burnedFraction: number[];
+  readonly crankcasePressure: number[];
+  readonly gasTorque: number[];
+  readonly gasWork: number[];
+  readonly exhaustFlow: number[];
+  readonly transferFlow: number[];
+  readonly intakeFlow: number[];
+  readonly exhaustOpen: number[];
+}
+
 /** The run's collected sample state (the histories' material). */
 interface DynamicsRunCollector {
   readonly times: number[];
@@ -144,10 +167,13 @@ interface DynamicsRunCollector {
   readonly motorSpeed: number[];
   readonly motorTorque: number[];
   readonly loopResidual: number[];
+  /** Present exactly when the march couples a chamber model. */
+  readonly chamber?: ChamberSampleChannel;
 }
 
 function newCollector(
   joints: readonly DynamicsStepResult["joints"][number][],
+  coupled: boolean,
 ): DynamicsRunCollector {
   const channels: JointSampleChannel[] = joints.map((joint) => ({
     jointId: joint.id,
@@ -169,6 +195,24 @@ function newCollector(
     motorSpeed: [],
     motorTorque: [],
     loopResidual: [],
+    ...(coupled
+      ? {
+          chamber: {
+            crankAngle: [],
+            pressure: [],
+            temperature: [],
+            mass: [],
+            burnedFraction: [],
+            crankcasePressure: [],
+            gasTorque: [],
+            gasWork: [],
+            exhaustFlow: [],
+            transferFlow: [],
+            intakeFlow: [],
+            exhaustOpen: [],
+          },
+        }
+      : {}),
   };
 }
 
@@ -176,6 +220,7 @@ function recordSample(
   collector: DynamicsRunCollector,
   timeS: number,
   state: DynamicsStepResult,
+  chamberTelemetry?: SimChamberTelemetry,
 ): void {
   collector.times.push(timeS);
   for (const channel of collector.joints) {
@@ -204,6 +249,22 @@ function recordSample(
   collector.motorSpeed.push(motorJoint?.motor?.speedRadPerS ?? 0);
   collector.motorTorque.push(motorJoint?.motor?.torqueNPerM ?? 0);
   collector.loopResidual.push(state.solver.loopResidual);
+  if (collector.chamber !== undefined && chamberTelemetry !== undefined) {
+    collector.chamber.crankAngle.push(chamberTelemetry.crankAngleRad);
+    collector.chamber.pressure.push(chamberTelemetry.cylinderPressurePa);
+    collector.chamber.temperature.push(chamberTelemetry.cylinderTemperatureK);
+    collector.chamber.mass.push(chamberTelemetry.cylinderMassKg);
+    collector.chamber.burnedFraction.push(chamberTelemetry.burnedFraction);
+    collector.chamber.crankcasePressure.push(
+      chamberTelemetry.crankcasePressurePa,
+    );
+    collector.chamber.gasTorque.push(chamberTelemetry.gasTorqueNPerM);
+    collector.chamber.gasWork.push(chamberTelemetry.gasWorkJ);
+    collector.chamber.exhaustFlow.push(chamberTelemetry.exhaustFlowKgPerS);
+    collector.chamber.transferFlow.push(chamberTelemetry.transferFlowKgPerS);
+    collector.chamber.intakeFlow.push(chamberTelemetry.intakeFlowKgPerS);
+    collector.chamber.exhaustOpen.push(chamberTelemetry.exhaustOpenFraction);
+  }
 }
 
 /**
@@ -286,11 +347,56 @@ function historiesOf(collector: DynamicsRunCollector): SimHistorySeries[] {
   push("motor:speed", "rad/s", collector.motorSpeed);
   push("motor:torque", "N·m", collector.motorTorque);
   push("solver:loop-residual", "m | rad", collector.loopResidual);
+  const chamber = collector.chamber;
+  if (chamber !== undefined) {
+    push("chamber:crank-angle", "rad", chamber.crankAngle);
+    push("chamber:pressure", "Pa", chamber.pressure);
+    push("chamber:temperature", "K", chamber.temperature);
+    push("chamber:mass", "kg", chamber.mass);
+    push("chamber:burned-fraction", "-", chamber.burnedFraction);
+    push("chamber:crankcase-pressure", "Pa", chamber.crankcasePressure);
+    push("chamber:gas-torque", "N·m", chamber.gasTorque);
+    push("chamber:gas-work", "J", chamber.gasWork);
+    push("chamber:exhaust-flow", "kg/s", chamber.exhaustFlow);
+    push("chamber:transfer-flow", "kg/s", chamber.transferFlow);
+    push("chamber:intake-flow", "kg/s", chamber.intakeFlow);
+    push("chamber:exhaust-open-fraction", "-", chamber.exhaustOpen);
+  }
   return histories;
+}
+
+/** Extracts the mechanism observation a chamber advance consumes. */
+function chamberMechanismStateOf(
+  stance: { readonly pistonJointId: string; readonly crankJointId: string },
+  state: DynamicsStepResult,
+): SimChamberMechanismState | undefined {
+  const slide = state.joints.find((joint) => joint.id === stance.pistonJointId)
+    ?.dofs[0];
+  const crank = state.joints.find((joint) => joint.id === stance.crankJointId)
+    ?.dofs[0];
+  if (slide === undefined || crank === undefined) return undefined;
+  return {
+    slidePositionM: slide.position,
+    slideRateMPerS: slide.rate,
+    crankAngleRad: crank.position,
+    crankRateRadPerS: crank.rate,
+  };
+}
+
+/** The engine's optional providers (the chamber model injection seam). */
+export interface DynamicsSimEngineOptions {
+  /**
+   * The host's chamber-model factory (the ported two-stroke
+   * co-simulation): required exactly when a scenario's dynamics
+   * stance carries a `chamber` record — absent, the engine declines
+   * the coupled run loudly instead of guessing gas physics.
+   */
+  readonly chamberModelFactory?: SimChamberModelFactory;
 }
 
 async function runDynamicsEngine(
   request: SimEngineRequest,
+  options: DynamicsSimEngineOptions | undefined,
   onProgress?: (progress: SimEngineProgress) => void,
   onFieldChunk?: (chunk: SimEngineFieldChunk) => void,
 ): Promise<SimParseResult<SimResult, SimError>> {
@@ -323,7 +429,7 @@ async function runDynamicsEngine(
   }
   const series: readonly CompiledDynamicsLoadSeries[] = loads.series;
 
-  const buildInput: DynamicsBuildInput = {
+  let buildInput: DynamicsBuildInput = {
     occurrences: wireOccurrences(dynamics.mechanism.occurrences),
     joints: dynamics.mechanism.joints,
     masses: dynamics.mechanism.masses as DynamicsBuildInput["masses"],
@@ -340,6 +446,46 @@ async function runDynamicsEngine(
         }),
   };
 
+  // The chamber coupling (the ported two-stroke co-simulation): the
+  // stance's model is host-injected — a bare engine declines the
+  // coupled run loudly (the provider seam's own discipline), and a
+  // free engine starts at the stance's authored crank speed through
+  // the door's initial-rates channel.
+  const chamberStance = dynamics.chamber;
+  let chamberModel: SimChamberModel | undefined;
+  let chamberSeed: SimChamberMechanismState | undefined;
+  if (chamberStance !== undefined) {
+    const factory = options?.chamberModelFactory;
+    if (factory === undefined) {
+      return refuse(
+        SIM_ERROR_CODES.backendUnavailable,
+        "This dynamics run couples a gas chamber (the ported two-stroke stance), but the host injected no chamber model — the workbench's routed engine carries sim-combustion's `createTwoStrokeChamberModel`.",
+        chamberStance.kind,
+      );
+    }
+    const seedRate = chamberStance.initialCrankSpeedRadPerS ?? 0;
+    if (seedRate > 0) {
+      buildInput = {
+        ...buildInput,
+        initialJointRates: [
+          {
+            jointId: chamberStance.crankJointId,
+            rates: [seedRate],
+          },
+        ],
+      };
+    }
+    chamberSeed = {
+      slidePositionM: 0,
+      slideRateMPerS: 0,
+      crankAngleRad: 0,
+      crankRateRadPerS: seedRate,
+    };
+    const model = factory(chamberStance, chamberSeed);
+    if (!model.ok) return model;
+    chamberModel = model.value;
+  }
+
   // The engine selection (the 67b factory seam): the reference kernel
   // resolves immediately; MuJoCo loads its wasm once and declines
   // loudly when the environment cannot run it.
@@ -352,14 +498,31 @@ async function runDynamicsEngine(
   const cadence = Math.round(dynamics.sampleIntervalS / dynamics.timeStepS);
   let collector: DynamicsRunCollector | null = null;
   let finalState: DynamicsStepResult | undefined;
+  let mechanism = chamberSeed;
+  let telemetry: SimChamberTelemetry | undefined;
   for (let step = 1; step <= steps; step += 1) {
     const time = step * dynamics.timeStepS;
     // The load couplings evaluate at the step's END time (the value the
     // step integrates under — the semi-implicit stance, stated).
     const terms = evaluateDynamicsLoads(series, time);
+    let loads: readonly DynamicsLoad[] = terms.loads;
+    // The chamber advance: the mechanism's state at the step's start
+    // drives the 0D gas march whose piston load joins the control's
+    // loads — the explicit first-order co-simulation, stated.
+    if (chamberModel !== undefined && mechanism !== undefined) {
+      const advanced = chamberModel.advance({
+        timeStepS: dynamics.timeStepS,
+        mechanism,
+      });
+      if (!advanced.ok) return advanced;
+      telemetry = advanced.value.telemetry;
+      if (advanced.value.loads.length > 0) {
+        loads = [...loads, ...advanced.value.loads];
+      }
+    }
     const control: DynamicsControl = {
       timeStepS: dynamics.timeStepS,
-      ...(terms.loads.length === 0 ? {} : { loads: terms.loads }),
+      ...(loads.length === 0 ? {} : { loads }),
       ...(terms.jointEfforts.length === 0
         ? {}
         : { jointEfforts: terms.jointEfforts }),
@@ -367,10 +530,30 @@ async function runDynamicsEngine(
     const stepped = built.value.step(control);
     if (!stepped.ok) return stepped;
     finalState = stepped.value;
-    if (collector === null) collector = newCollector(stepped.value.joints);
+    if (chamberStance !== undefined) {
+      mechanism = chamberMechanismStateOf(chamberStance, stepped.value);
+      if (mechanism === undefined) {
+        return refuse(
+          SIM_ERROR_CODES.mechanismInvalid,
+          `The chamber's piston joint "${chamberStance.pistonJointId}" or crank joint "${chamberStance.crankJointId}" is not a DOF-bearing joint of the mechanism.`,
+          chamberStance,
+        );
+      }
+    }
+    if (collector === null) {
+      collector = newCollector(
+        stepped.value.joints,
+        chamberModel !== undefined,
+      );
+    }
     const sampled = step % cadence === 0 || step === steps;
     if (!sampled) continue;
-    recordSample(collector, time, stepped.value);
+    recordSample(
+      collector,
+      time,
+      stepped.value,
+      ...(telemetry === undefined ? [] : [telemetry]),
+    );
     await yieldOnce();
     onProgress?.({ step, totalSteps: steps });
   }
@@ -458,6 +641,108 @@ async function runDynamicsEngine(
     });
   }
 
+  // The coupled run's engine quantities: over the LAST COMPLETED
+  // crank revolution — the external work the gas force did on the
+  // mechanism (the kernel's own ledger) gives the honest brake numbers,
+  // and the crank rate's spread gives the firing-impulse ripple.
+  const chamberChannel = collector.chamber;
+  if (chamberChannel !== undefined && chamberStance !== undefined) {
+    const crankJointId = chamberStance.crankJointId;
+    const crankChannel = collector.joints.find(
+      (channel) => channel.jointId === crankJointId,
+    );
+    const crankAngles = crankChannel?.positions[0] ?? [];
+    const crankRates = crankChannel?.rates[0] ?? [];
+    const samples = collector.times.length;
+    // The trailing full-revolutions window: a ported two-stroke's
+    // per-rev work swings hard between firing and pumping cycles, so
+    // the brake numbers average the LAST FOUR complete revolutions
+    // (the honest settled-cycle figure, stated).
+    const windowRevs = 4;
+    let revStart = 0;
+    for (let i = samples - 1; i > 0; i -= 1) {
+      const end = crankAngles[samples - 1] ?? 0;
+      if ((crankAngles[i] ?? 0) <= end - windowRevs * 2 * Math.PI) {
+        revStart = i;
+        break;
+      }
+    }
+    const workJ =
+      (collector.externalWorkJ[samples - 1] ?? 0) -
+      (collector.externalWorkJ[revStart] ?? 0);
+    const displacement =
+      Math.PI *
+      0.25 *
+      chamberStance.boreM ** 2 *
+      2 *
+      chamberStance.crankRadiusM;
+    const revAngle =
+      (crankAngles[samples - 1] ?? 0) - (crankAngles[revStart] ?? 0);
+    const revCount = revAngle / (2 * Math.PI);
+    let rateMin = Number.POSITIVE_INFINITY;
+    let rateMax = Number.NEGATIVE_INFINITY;
+    for (let i = revStart; i < samples; i += 1) {
+      const rate = crankRates[i] ?? 0;
+      if (rate < rateMin) rateMin = rate;
+      if (rate > rateMax) rateMax = rate;
+    }
+    const revTime =
+      (collector.times[samples - 1] ?? 0) - (collector.times[revStart] ?? 0);
+    const meanRate = revTime > 0 ? revAngle / revTime : 0;
+    quantities.push(
+      {
+        name: "bmep",
+        value: revCount > 0 ? workJ / (displacement * revCount) : 0,
+        unit: "Pa",
+      },
+      {
+        name: "brake-torque-last-rev",
+        value: revCount > 0 ? workJ / Math.max(revAngle, 1e-9) : 0,
+        unit: "N·m",
+      },
+      {
+        name: "brake-power-last-rev",
+        value: revTime > 0 && revCount > 0 ? workJ / (revTime * revCount) : 0,
+        unit: "W",
+      },
+      {
+        name: "crank-speed-mean",
+        value: (meanRate * 60) / (2 * Math.PI),
+        unit: "rpm",
+      },
+      {
+        name: "crank-speed-ripple",
+        value: ((rateMax - rateMin) * 60) / (2 * Math.PI),
+        unit: "rpm",
+      },
+      {
+        name: "brake-work-last-rev",
+        value: revCount > 0 ? workJ / revCount : 0,
+        unit: "J",
+      },
+      {
+        name: "cylinder-pressure-final",
+        value: chamberChannel.pressure.at(-1) ?? 0,
+        unit: "Pa",
+      },
+      {
+        name: "cylinder-pressure-peak",
+        value: Math.max(...chamberChannel.pressure, 0),
+        unit: "Pa",
+      },
+      {
+        name: "burned-fraction-final",
+        value: chamberChannel.burnedFraction.at(-1) ?? 0,
+        unit: "1",
+      },
+      {
+        name: "trapped-mass-final",
+        value: chamberChannel.mass.at(-1) ?? 0,
+        unit: "kg",
+      },
+    );
+  }
+
   const summary: SimResultSummary = {
     schemaVersion: SIM_RESULT_SUMMARY_VERSION,
     scenarioSnapshotHash: compiled.scenarioSnapshotHash,
@@ -475,12 +760,14 @@ async function runDynamicsEngine(
 }
 
 /** The deterministic dynamics engine (law S2's CPU oracle adapter). */
-export function createDynamicsSimEngine(): SimEngine {
+export function createDynamicsSimEngine(
+  options?: DynamicsSimEngineOptions,
+): SimEngine {
   return {
     id: DYNAMICS_SIM_ENGINE_ID,
     supportedKinds: DYNAMICS_SUPPORTED_KINDS,
     backend: "cpu",
     run: (request, onProgress, onFieldChunk) =>
-      runDynamicsEngine(request, onProgress, onFieldChunk),
+      runDynamicsEngine(request, options, onProgress, onFieldChunk),
   };
 }

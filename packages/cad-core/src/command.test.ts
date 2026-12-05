@@ -3,18 +3,27 @@ import { describe, expect, it } from "vitest";
 import {
   addBody,
   addDocumentParameter,
+  addDocumentReference,
+  addDocumentSketch,
   addFeature,
+  addJoint,
+  addOccurrence,
   applyCommand,
   applyTransaction,
   type CadCommand,
   type CadDocument,
   COMMAND_ERROR_CODES,
   createBodyId,
+  createDatumId,
   createDocument,
   createDocumentId,
   createFeatureId,
+  createJointId,
+  createMateId,
+  createOccurrenceId,
   createParameterId,
   createReferenceId,
+  createSketchDocumentId,
   type DocumentId,
   DOCUMENT_ERROR_CODES,
   type FeatureId,
@@ -902,3 +911,534 @@ describe("reference.create (Phase 26.5)", () => {
     );
   });
 });
+
+describe("the assembly and sketch lifecycle commands", () => {
+  const sketchId = createSketchDocumentId("skd_profile");
+  const occA = createOccurrenceId("occ_a");
+  const occB = createOccurrenceId("occ_b");
+  const mateId = createMateId("mat_seat");
+  const jointId = createJointId("jnt_hinge");
+  const refA = createReferenceId("ref_face_a");
+  const refB = createReferenceId("ref_face_b");
+
+  /** A reference payload the substrate accepts verbatim. */
+  const referencePayload = Object.freeze({
+    id: "ref_face_a",
+    kind: "face",
+    bodyId: "body_solid",
+    provenance: Object.freeze({
+      bodyId: "body_solid",
+      featurePath: Object.freeze(["feat_sketch", "feat_pad"]),
+    }),
+    identity: Object.freeze({
+      kernelId: "opencascade",
+      schema: "occt-shape-hash-v1",
+      data: Object.freeze({ hash: 987654321 }),
+    }),
+    geometry: Object.freeze({
+      areaMm2: 100,
+      centroidAbsoluteMm: Object.freeze([0, 0, 10]),
+      centroidRelativeMm: Object.freeze([0, 0, 0]),
+    }),
+    validity: Object.freeze({ state: "valid", regeneration: 1, ordinal: 0 }),
+  });
+
+  /** A document carrying a sketch record, two occurrences, two references. */
+  function assemblyDocument(): CadDocument {
+    let document = sampleDocument();
+    document = unwrap(
+      addDocumentSketch(document, {
+        id: sketchId,
+        name: "profile",
+        sketch: { formatVersion: 2, entities: [], constraints: [] },
+      }),
+      "addDocumentSketch",
+    ).document;
+    for (const [id, name] of [
+      [occA, "base"],
+      [occB, "arm"],
+    ] as const) {
+      document = unwrap(
+        addOccurrence(document, {
+          id,
+          name,
+          source: { kind: "body", bodyId: bodySolidId },
+        }),
+        `addOccurrence ${name}`,
+      ).document;
+    }
+    for (const id of [refA, refB]) {
+      document = unwrap(
+        addDocumentReference(document, {
+          id,
+          name: id,
+          reference: referencePayload,
+        }),
+        `addDocumentReference ${id}`,
+      ).document;
+    }
+    return document;
+  }
+
+  describe("sketch.update and sketch.delete", () => {
+    it("renames a sketch record and replaces its payload verbatim", () => {
+      const renamed = unwrap(
+        applyCommand(assemblyDocument(), {
+          type: "sketch.update",
+          id: sketchId,
+          name: "profile-v2",
+        }),
+        "sketch.update rename",
+      );
+      expect(renamed.sketches[0]?.name).toBe("profile-v2");
+      expect(renamed.sketches[0]?.sketch).toEqual(
+        expect.objectContaining({ formatVersion: 2 }),
+      );
+      const replaced = unwrap(
+        applyCommand(renamed, {
+          type: "sketch.update",
+          id: sketchId,
+          sketch: { formatVersion: 2, entities: [{ kind: "line" }] },
+        }),
+        "sketch.update payload",
+      );
+      expect(replaced.sketches[0]?.name).toBe("profile-v2");
+      expect(replaced.sketches[0]?.sketch).toEqual(
+        expect.objectContaining({
+          entities: [{ kind: "line" }],
+        }),
+      );
+    });
+
+    it("deletes an unused sketch and refuses one a feature consumes", () => {
+      let document = assemblyDocument();
+      document = unwrap(
+        addFeature(document, {
+          id: createFeatureId("feat_consume"),
+          kind: "pad",
+          inputs: [{ kind: "sketch", id: sketchId }],
+          outputs: [],
+        }),
+        "addFeature consuming the sketch",
+      ).document;
+      expectError(
+        applyCommand(document, { type: "sketch.delete", id: sketchId }),
+        DOCUMENT_ERROR_CODES.inUse,
+      );
+      document = unwrap(
+        applyCommand(document, {
+          type: "feature.delete",
+          id: createFeatureId("feat_consume"),
+        }),
+        "feature.delete",
+      );
+      const deleted = unwrap(
+        applyCommand(document, { type: "sketch.delete", id: sketchId }),
+        "sketch.delete",
+      );
+      expect(deleted.sketches).toEqual([]);
+    });
+
+    it("refuses an unknown sketch and an update carrying nothing", () => {
+      expectError(
+        applyCommand(sampleDocument(), {
+          type: "sketch.update",
+          id: sketchId,
+          name: "x",
+        }),
+        DOCUMENT_ERROR_CODES.notFound,
+      );
+      expectError(
+        parseCommand({
+          formatVersion: 1,
+          type: "sketch.update",
+          id: "skd_profile",
+        }),
+        COMMAND_ERROR_CODES.malformed,
+      );
+      expectError(
+        parseCommand({
+          formatVersion: 1,
+          type: "sketch.delete",
+          id: "nope",
+        }),
+        COMMAND_ERROR_CODES.malformed,
+      );
+    });
+  });
+
+  describe("occurrence.create / occurrence.update / occurrence.delete", () => {
+    it("creates an occurrence through the command layer", () => {
+      const command: CadCommand = {
+        type: "occurrence.create",
+        id: createOccurrenceId("occ_weld"),
+        name: "weldment",
+        source: { kind: "body", bodyId: bodySolidId },
+        placement: { kind: "offset", translation: [-5, 0, 12.5] },
+        bomFlag: "purchased",
+      };
+      const applied = unwrap(applyCommand(sampleDocument(), command), "apply");
+      const occurrence = applied.occurrences.at(-1);
+      expect(occurrence?.name).toBe("weldment");
+      expect(occurrence?.placement).toEqual({
+        kind: "offset",
+        translation: [-5, 0, 12.5],
+      });
+      expect(occurrence?.bomFlag).toBe("purchased");
+    });
+
+    it("updates an occurrence's name and placement, keeping the rest", () => {
+      const applied = unwrap(
+        applyCommand(assemblyDocument(), {
+          type: "occurrence.update",
+          id: occA,
+          name: "base-plate",
+          placement: { kind: "identity" },
+        }),
+        "occurrence.update",
+      );
+      const occurrence = applied.occurrences.find((entry) => entry.id === occA);
+      expect(occurrence?.name).toBe("base-plate");
+      expect(occurrence?.placement).toEqual({ kind: "identity" });
+      expect(occurrence?.source).toEqual({
+        kind: "body",
+        bodyId: bodySolidId,
+      });
+    });
+
+    it("refuses to delete an occurrence a joint still addresses, then deletes cleanly", () => {
+      let document = assemblyDocument();
+      const added = unwrap(
+        addJoint(document, {
+          name: "weld",
+          kind: "rigid",
+          baseOccurrenceId: occA,
+          occurrenceId: occB,
+        }),
+        "addJoint",
+      );
+      document = added.document;
+      expectError(
+        applyCommand(document, { type: "occurrence.delete", id: occA }),
+        DOCUMENT_ERROR_CODES.occurrenceInUse,
+      );
+      // Deleting the consumer first, then the occurrence, applies.
+      document = unwrap(
+        applyCommand(document, {
+          type: "joint.delete",
+          id: added.joint.id,
+        }),
+        "joint.delete",
+      );
+      document = unwrap(
+        applyCommand(document, { type: "occurrence.delete", id: occA }),
+        "occurrence.delete",
+      );
+      expect(document.occurrences.some((entry) => entry.id === occA)).toBe(
+        false,
+      );
+    });
+  });
+
+  describe("mate.create / mate.update / mate.delete", () => {
+    const createMate: CadCommand = {
+      type: "mate.create",
+      id: mateId,
+      name: "seat",
+      kind: "distance",
+      first: { occurrenceId: occA, referenceId: refA },
+      second: { occurrenceId: occB, referenceId: refB },
+      value: 12,
+    };
+
+    it("creates a distance mate through the command layer", () => {
+      const applied = unwrap(
+        applyCommand(assemblyDocument(), createMate),
+        "mate.create",
+      );
+      const mate = applied.mates.at(-1);
+      expect(mate?.kind).toBe("distance");
+      expect(mate?.value).toBe(12);
+      expect(mate?.first).toEqual({
+        occurrenceId: occA,
+        referenceId: refA,
+      });
+    });
+
+    it("updates a mate's value and kind with merged-record revalidation", () => {
+      let document = unwrap(
+        applyCommand(assemblyDocument(), createMate),
+        "mate.create",
+      );
+      document = unwrap(
+        applyCommand(document, {
+          type: "mate.update",
+          id: mateId,
+          value: 20,
+        }),
+        "mate.update value",
+      );
+      expect(document.mates[0]?.value).toBe(20);
+      // Changing to a value-free kind while a value rides is refused —
+      // the merged record must satisfy the add rules.
+      expectError(
+        applyCommand(document, {
+          type: "mate.update",
+          id: mateId,
+          kind: "coincident",
+        }),
+        DOCUMENT_ERROR_CODES.mateInvalid,
+      );
+      // Clearing the value IN THE SAME update as the kind change merges
+      // to a legal coincident mate — the value key is actually dropped.
+      document = unwrap(
+        applyCommand(document, {
+          type: "mate.update",
+          id: mateId,
+          kind: "coincident",
+          value: null,
+        }),
+        "mate.update kind+clear",
+      );
+      expect(document.mates[0]?.kind).toBe("coincident");
+      expect("value" in (document.mates[0] ?? {})).toBe(false);
+    });
+
+    it("deletes a mate and refuses self-mating endpoints at apply", () => {
+      let document = unwrap(
+        applyCommand(assemblyDocument(), createMate),
+        "mate.create",
+      );
+      document = unwrap(
+        applyCommand(document, { type: "mate.delete", id: mateId }),
+        "mate.delete",
+      );
+      expect(document.mates).toEqual([]);
+      expectError(
+        applyCommand(document, {
+          type: "mate.create",
+          name: "self",
+          kind: "coincident",
+          first: { occurrenceId: occA, referenceId: refA },
+          second: { occurrenceId: occA, referenceId: refB },
+        }),
+        DOCUMENT_ERROR_CODES.mateInvalid,
+      );
+    });
+
+    it("round-trips mate.create through serialize → parse deep-equal", () => {
+      const revived = unwrap(
+        parseCommand(serializeCommand(createMate)),
+        "parseCommand",
+      );
+      expect(revived).toEqual(createMate);
+    });
+  });
+
+  describe("joint.create / joint.update / joint.delete", () => {
+    const createJoint: CadCommand = {
+      type: "joint.create",
+      id: jointId,
+      name: "hinge",
+      kind: "revolute",
+      baseOccurrenceId: occA,
+      occurrenceId: occB,
+      frame: { origin: [0, 0, 5], axis: [0, 0, 1] },
+      viscousDampingNPerMSPerRad: 0.5,
+    };
+
+    it("creates a revolute joint through the command layer", () => {
+      const applied = unwrap(
+        applyCommand(assemblyDocument(), createJoint),
+        "joint.create",
+      );
+      const joint = applied.joints.at(-1);
+      expect(joint?.kind).toBe("revolute");
+      expect(joint?.frame).toEqual({
+        origin: [0, 0, 5],
+        axis: [0, 0, 1],
+      });
+      expect(joint?.viscousDampingNPerMSPerRad).toBe(0.5);
+    });
+
+    it("updates a joint's frame and clears friction fields with null", () => {
+      let document = unwrap(
+        applyCommand(assemblyDocument(), createJoint),
+        "joint.create",
+      );
+      document = unwrap(
+        applyCommand(document, {
+          type: "joint.update",
+          id: jointId,
+          frame: { origin: [1, 0, 5], axis: [0, 0, 1] },
+          viscousDampingNPerMSPerRad: null,
+        }),
+        "joint.update",
+      );
+      const joint = document.joints[0];
+      expect(joint?.frame?.origin).toEqual([1, 0, 5]);
+      expect(joint && "viscousDampingNPerMSPerRad" in joint).toBe(false);
+    });
+
+    it("refuses a frameless revolute and a framed rigid at apply", () => {
+      const document = assemblyDocument();
+      expectError(
+        applyCommand(document, {
+          type: "joint.create",
+          name: "bad",
+          kind: "revolute",
+          baseOccurrenceId: occA,
+          occurrenceId: occB,
+        }),
+        DOCUMENT_ERROR_CODES.jointInvalid,
+      );
+      expectError(
+        applyCommand(document, {
+          type: "joint.create",
+          name: "bad",
+          kind: "rigid",
+          baseOccurrenceId: occA,
+          occurrenceId: occB,
+          frame: { origin: [0, 0, 0], axis: [0, 0, 1] },
+        }),
+        DOCUMENT_ERROR_CODES.jointInvalid,
+      );
+    });
+
+    it("deletes a joint by id and refuses unknown ids", () => {
+      let document = unwrap(
+        applyCommand(assemblyDocument(), createJoint),
+        "joint.create",
+      );
+      document = unwrap(
+        applyCommand(document, { type: "joint.delete", id: jointId }),
+        "joint.delete",
+      );
+      expect(document.joints).toEqual([]);
+      expectError(
+        applyCommand(document, { type: "joint.delete", id: jointId }),
+        DOCUMENT_ERROR_CODES.notFound,
+      );
+    });
+  });
+
+  describe("the wire forms", () => {
+    it("parseCommand refuses malformed payloads with command/malformed", () => {
+      for (const raw of [
+        // Unknown kinds
+        { formatVersion: 1, type: "occurrence.create", name: "x" },
+        {
+          formatVersion: 1,
+          type: "occurrence.create",
+          name: "x",
+          source: { kind: "body", bodyId: "not-a-body-id" },
+        },
+        {
+          formatVersion: 1,
+          type: "occurrence.update",
+          id: "occ_a",
+        },
+        {
+          formatVersion: 1,
+          type: "mate.create",
+          name: "m",
+          kind: "welded",
+          first: { occurrenceId: "occ_a", referenceId: "ref_face_a" },
+          second: { occurrenceId: "occ_b", referenceId: "ref_face_b" },
+        },
+        {
+          formatVersion: 1,
+          type: "mate.update",
+          id: "mat_x",
+        },
+        {
+          formatVersion: 1,
+          type: "joint.create",
+          name: "j",
+          kind: "gear",
+          baseOccurrenceId: "occ_a",
+          occurrenceId: "occ_b",
+        },
+        {
+          formatVersion: 1,
+          type: "joint.update",
+          id: "jnt_x",
+        },
+        {
+          formatVersion: 1,
+          type: "joint.create",
+          name: "j",
+          kind: "revolute",
+          baseOccurrenceId: "occ_a",
+          occurrenceId: "occ_b",
+          frame: { origin: [0, 0] },
+        },
+      ]) {
+        expectError(parseCommand(raw), COMMAND_ERROR_CODES.malformed);
+      }
+    });
+
+    it("round-trips every new command through serialize → parse deep-equal", () => {
+      const commands: readonly CadCommand[] = [
+        { type: "sketch.update", id: sketchId, name: "v2" },
+        { type: "sketch.delete", id: sketchId },
+        {
+          type: "occurrence.create",
+          name: "gen",
+          source: { kind: "document", documentId: "doc_other" },
+          bomFlag: "phantom",
+        },
+        {
+          type: "occurrence.update",
+          id: occA,
+          placement: {
+            kind: "datum",
+            datumId: createDatumIdForTest(),
+            translation: [1, 2, 3],
+          },
+        },
+        { type: "occurrence.delete", id: occA },
+        {
+          type: "mate.create",
+          id: mateId,
+          name: "seat",
+          kind: "angle",
+          first: { occurrenceId: occA, referenceId: refA },
+          second: { occurrenceId: occB, referenceId: refB },
+          value: 45,
+        },
+        { type: "mate.update", id: mateId, value: null },
+        { type: "mate.delete", id: mateId },
+        {
+          type: "joint.create",
+          id: jointId,
+          name: "hinge",
+          kind: "slider",
+          baseOccurrenceId: occA,
+          occurrenceId: occB,
+          frame: { origin: [0, 0, 0], axis: [1, 0, 0] },
+          frictionLossNPerM: 0.1,
+        },
+        {
+          type: "joint.update",
+          id: jointId,
+          kind: "rigid",
+          frame: null,
+        },
+        { type: "joint.delete", id: jointId },
+      ];
+      for (const command of commands) {
+        const revived = unwrap(
+          parseCommand(serializeCommand(command)),
+          `parseCommand(${command.type})`,
+        );
+        expect(revived).toEqual(command);
+      }
+    });
+  });
+});
+
+/** A datum id for the placement round-trip (parse-level only). */
+function createDatumIdForTest() {
+  return createDatumId("dtm_frame");
+}

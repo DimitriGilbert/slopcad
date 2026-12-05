@@ -12,6 +12,7 @@ import type { FeatureRecord } from "@slopcad/cad-core";
 
 import {
   documentExtrudeRequest,
+  isMoveBodyFeature,
   sceneOperandOfBody,
   type SceneOperand,
 } from "./extrude";
@@ -108,30 +109,18 @@ export interface MoveBodySceneRequest {
 }
 
 /**
- * Whether the feature is a move-body feature: a `translate` carrying the
- * move's authored parameters (x/y/z plus the rotation pair — four or more
- * parameter inputs). A display-state translate (fewer parameter inputs —
- * the fixture plate's chain) is not one and stays data-only.
- */
-function isMoveBodyFeature(feature: FeatureRecord): boolean {
-  return (
-    feature.kind === "translate" &&
-    feature.inputs.filter((ref) => ref.kind === "parameter").length >= 4
-  );
-}
-
-/**
- * Reads EVERY move-body feature ({@link isMoveBodyFeature}) into its
- * worker-scene request, in document order — each move transports its own
- * target (a moved extrusion, a placed primitive), so a second move renders
- * beside the first rather than vanishing. Features whose inputs no longer
- * resolve are skipped (the honest per-feature decline).
+ * Reads EVERY move-body feature ({@link isMoveBodyFeature} — the shared
+ * translate gate in `./extrude`) into its worker-scene request, in
+ * document order — each move transports its own target (a moved
+ * extrusion, a placed primitive), so a second move renders beside the
+ * first rather than vanishing. Features whose inputs no longer resolve
+ * are skipped (the honest per-feature decline).
  */
 export function documentMoveBodySceneRequests(
   document: Parameters<typeof documentExtrudeRequest>[0],
 ): readonly MoveBodySceneRequest[] {
   return document.features.flatMap((feature) => {
-    if (!isMoveBodyFeature(feature)) return [];
+    if (!isMoveBodyFeature(document, feature)) return [];
     const request = moveBodySceneRequestOfFeature(document, feature);
     return request === null ? [] : [request];
   });
@@ -153,7 +142,15 @@ function moveBodySceneRequestOfFeature(
   const parameterRefs = feature.inputs.filter(
     (ref) => ref.kind === "parameter",
   );
-  if (bodyId === undefined || parameterRefs.length < 4) return null;
+  // The kernel bridge's canonical translate layout: exactly three
+  // parameter inputs (x, y, z) or five (x, y, z, axis, angle) — the same
+  // counts the shared gate admits, repeated here so the reader never
+  // accepts a layout the bridge would refuse.
+  if (
+    bodyId === undefined ||
+    (parameterRefs.length !== 3 && parameterRefs.length !== 5)
+  )
+    return null;
   // The moved body: the feature's declared target ref first (a feature ref
   // resolves to its first output, a body ref names the body), the last
   // extrusion as the legacy fallback.
@@ -205,7 +202,7 @@ function moveBodySceneRequestOfFeature(
   const z = magnitudeOf(zRef.id, "length", "mm");
   if (x === null || y === null || z === null) return null;
   let rotation: MoveBodySceneRequest["rotation"];
-  if (parameterRefs.length >= 6) {
+  if (parameterRefs.length === 5) {
     const axisRef = parameterRefs[3];
     const angleRef = parameterRefs[4];
     if (axisRef === undefined || angleRef === undefined) return null;
