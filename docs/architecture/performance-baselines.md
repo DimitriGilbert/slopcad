@@ -9,15 +9,15 @@ is quoted from memory, docs, or vendor claims._
 
 ## The harness (how to reproduce everything)
 
-| Piece                                                             | Purpose                                                                                                                                                                                                                                                     |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/routes/perf.tsx` + `src/perf-fixture/**`            | The `/perf` benchmark fixture: the real Manifold worker, real worker client/protocol, real plate chain, real projection boundary, real workbench document — measured in-page, publishing one JSON surface.                                                  |
-| `apps/web/playwright.perf.config.ts`                              | The perf Playwright harness: production build (`vite build` + nitro), port 3006, SwiftShader, 1280×720, DPR 1, one worker, **video/trace off** (encoder load would sit inside every timing; deviation from the other harnesses, deliberate and documented). |
-| `apps/web/e2e-perf/perf.spec.ts`                                  | The two specs: the `/perf` fixture benchmarks, and the `/render` **production page** interaction latencies.                                                                                                                                                 |
-| `apps/web/e2e-perf/helpers.ts`                                    | Median + p10/p90 (nearest-rank: index `ceil(p·n)−1`), the budgets gate, the results writer.                                                                                                                                                                 |
-| `apps/web/e2e-perf/budgets.json`                                  | The recorded budgets (median-over-budget fails the suite).                                                                                                                                                                                                  |
-| `apps/web/e2e-artifacts/perf/perf-results.json`                   | The machine-readable record of the latest run (environment + per-metric samples/aggregates + budget verdicts).                                                                                                                                              |
-| `packages/cad-kernel-manifold/src/manifold-worker-boot-report.ts` | The Manifold web entry's boot report (module eval → WASM runtime ready), the twin of the OCCT entry's report — the instrumentation that makes `startup.wasmBoot.workerMs` measurable.                                                                       |
+| Piece                                                             | Purpose                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/routes/perf.tsx` + `src/perf-fixture/**`            | The `/perf` benchmark fixture: the real default-kernel worker (SpringRep since the kernel-default flip; Manifold before it), real worker client/protocol, real plate chain, real projection boundary, real workbench document — measured in-page, publishing one JSON surface.                  |
+| `apps/web/playwright.perf.config.ts`                              | The perf Playwright harness: production build (`vite build` + nitro), port 3006, SwiftShader, 1280×720, DPR 1, one worker, **video/trace off** (encoder load would sit inside every timing; deviation from the other harnesses, deliberate and documented).                                     |
+| `apps/web/e2e-perf/perf.spec.ts`                                  | The two specs: the `/perf` fixture benchmarks, and the `/render` **production page** interaction latencies.                                                                                                                                                                                     |
+| `apps/web/e2e-perf/helpers.ts`                                    | Median + p10/p90 (nearest-rank: index `ceil(p·n)−1`), the budgets gate, the results writer.                                                                                                                                                                                                     |
+| `apps/web/e2e-perf/budgets.json`                                  | The recorded budgets (median-over-budget fails the suite).                                                                                                                                                                                                                                      |
+| `apps/web/e2e-artifacts/perf/perf-results.json`                   | The machine-readable record of the latest run (environment + per-metric samples/aggregates + budget verdicts).                                                                                                                                                                                  |
+| `packages/cad-kernel-manifold/src/manifold-worker-boot-report.ts` | The Manifold web entry's boot report (module eval → WASM runtime ready), the twin of the OCCT entry's report — the instrumentation that made `startup.wasmBoot.workerMs` measurable on the Manifold default (the SpringRep entry posts no boot report yet — see the re-baseline section below). |
 
 Commands (from the repo root): `pnpm test:perf` (enforces budgets);
 `PERF_BASELINE=1 pnpm test:perf` (recording mode — identical measurements,
@@ -212,3 +212,66 @@ the gate alone (3.1× median, 2.9× the recorded p90; a regression that
 doubles the median trips it with room to spare). The 24 Phase 29 rows
 stand untouched; this is the budgets file's 25th key, and the mechanical
 diff of the next epoch check closes against 25.
+
+## SpringRep-default re-baseline (2026-12-07)
+
+The kernel-default flip (SpringRep everywhere: workbench, fixture
+sessions, previews, perf, standalone viewer) moved every startup- and
+kernel-touching number, so the budgets were re-baselined with the
+sanctioned mode — two full `PERF_BASELINE=1 pnpm test:perf` runs on the
+same machine class as every row above, medians repeatable within noise
+(every changed row below agrees across the two runs to ≤ 6 %, the
+single-sample metrics to ≤ 5 %). The enforcing gate then ran green on
+the new budgets. Nothing is aspirational: each new budget follows the
+Phase 29 rationale discipline (≥ ~2.35× the median, ≥ ~1.75× the widest
+observed p90, rounded), with the unchanged rows keeping their recorded
+budgets because the flip does not move them.
+
+Surface change first: the SpringRep worker entry posts NO boot report
+(documented in `springrep-worker.web.ts` — the report module and its
+consuming pinned baseline land together), so the fixture's
+`startup.wasmBoot.workerMs` and `startup.bootReport.mainThreadMs` keys
+publish no samples under the default kernel. Empty keys trip the
+driver's must-carry-a-sample aggregation, so the fixture stopped
+publishing them (`perf-measurements.ts`'s startup probe returns only
+`startup.firstResponse.mainThreadMs`) and the budgets file dropped the
+two keys. `budgets.json` is plain JSON — no comment syntax — so the
+removal is recorded HERE and in this section instead of the file:
+reintroduce the keys (fixture + budgets + a row here) together with the
+SpringRep boot-report twin module, never one alone.
+
+Changed rows (Phase-29-era Manifold → measured SpringRep median; budget
+old → new):
+
+| Metric                                | Old median (budget) | SpringRep median (n, p10–p90 across the two runs) | New budget | Headroom rationale                                                                               |
+| ------------------------------------- | ------------------- | ------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------ |
+| `startup.wasmBoot.workerMs`           | 13.9 (40)           | not recorded — no boot report on SpringRep        | removed    | twin module lands with its baseline                                                              |
+| `startup.bootReport.mainThreadMs`     | 28.7 (80)           | not recorded — no boot report on SpringRep        | removed    | twin module lands with its baseline                                                              |
+| `startup.firstResponse.mainThreadMs`  | 30.8 (80)           | 69.6 / 70.3 (7, 65.0–76.9)                        | 200        | 2.9× median, 2.6× p90; the 7.9 MB wasm boots per probe                                           |
+| `op.solid.subtract.roundTripMs`       | 0.1 (2)             | 1.0 / 1.1 (25, 0.8–1.8)                           | 5          | 4.5× median, 2.8× widest p90 (exact B-rep boolean)                                               |
+| `op.chain.plateWithHole.totalMs`      | 1.6 (8)             | 3.4 / 3.6 (25, 2.9–5.5)                           | 10         | 2.8× median, 1.8× widest p90                                                                     |
+| `scene.firstSettle.ms`                | 168.7 (450)         | 216.3 / 226.5 (1/run, spread 216–227)             | 550        | 2.4× the higher recorded run                                                                     |
+| `render.firstScene.loadToSettledMs`   | 337.7 (800)         | 428.4 / 423.0 (1/run, spread 423–428)             | 1100       | 2.6× median, 2.6× the higher run                                                                 |
+| `render.paramUpdate.inputToSettledMs` | 13.4 (40)           | 14.1 / 14.3 (10, 11.4–26.1)                       | 50         | 3.5× median, 1.9× widest p90 (one compositor hiccup per run, the doc's documented outlier class) |
+
+Unchanged rows, with the SpringRep medians that justify keeping them:
+`op.solid.createBox` 0.3 (budget 2), `op.solid.createCylinder` 0.2 (2),
+`op.solid.transform` 0.1 (2), `op.solid.volume` 0.2 (5), `op.solid.area`
+0.1 (2), `op.solid.bounds` 0.1 (2), `op.solid.tessellate` 1.4 (5, 1.85×
+the widest p90), `projection.plate` 0.1 (2), `transfer.` 0.1 (2),
+`invalidation.parameterEdit` 0.0 (2), `invalidation.featureParamEdit`
+0.0 (2), `invalidation.grownDoc` 0.1 (5),
+`scene.paramUpdate.dispatchToSettledMs` 16.6 (40, 2.3× p90),
+`scene.paramUpdate.dispatchToAppliedMs` 6.4 (20, 2.3× p90),
+`scene.paramUpdate.applyToFrameMs` 10.6 (35, 3.2× p90),
+`render.selection.pointerToSelectionFrameMs` 3.3–3.9 (30, 4.8× widest
+p90). The three `kernel.lbm*` stepping metrics are kernel-independent
+simulation probes and did not move (228 / 33.6 / 905–957 against the
+recorded 750 / 150 / 2000). The round-trip family's springrep profile:
+cheap queries (volume/area/bounds ≈ manifold-class), heavier exact B-rep
+constructions (subtract 10× manifold, tessellate 4.7×, chain 2.1×) —
+the honest cost of exact geometry, still 6× under the chain's budget.
+
+The latency decomposition's conclusion survives the flip unchanged: the
+CAD data plane costs ~3.6 ms of a ~16.6 ms end-to-end update; the system
+stays frame-clock bound, not compute bound, at the fixture's scale.

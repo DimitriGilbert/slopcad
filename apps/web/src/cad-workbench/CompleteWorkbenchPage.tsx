@@ -196,16 +196,20 @@ interface OcctWorkerSession {
 }
 
 export function CompleteWorkbenchPage({
-  backend = "occt",
+  backend = "springrep",
   rootId = "workbench-complete-root",
 }: {
   /**
    * The worker backend the workbench boots (see
-   * {@link CompleteCadWorkbenchProps.backend}). The default `"occt"` is the
-   * workbench's backend: OpenCascade implements the core CAD features
-   * (sweep, loft, fillet, chamfer, shell, local face ops) that Manifold
-   * honestly declines. `"manifold"` stays available to the fixtures that
-   * pin it explicitly, so their established baselines do not move.
+   * {@link CompleteCadWorkbenchProps.backend}). The default `"springrep"`
+   * is the workbench's backend: the exact B-rep kernel executes the core
+   * CAD feature families — sweep, loft, fillet, chamfer, shell, local face
+   * ops — at exact volumes, keeps persistent construction names across
+   * rebuilds, and round-trips STEP with those names intact. `"occt"` stays
+   * explicitly selectable for what SpringRep honestly declines (the
+   * surface-op family, intersection curves, IGES/`.brep` exchange), and
+   * `"manifold"` for the fixtures that pin it explicitly, so their
+   * established baselines do not move.
    */
   readonly backend?: FixtureSessionBackendId;
   /** The root element id (the machine surface's anchor; per route). */
@@ -262,11 +266,15 @@ function CompleteWorkbenchBody({
   /**
    * Boots the OCCT worker on the FIRST STEP or BREP exchange — the ~22 MB
    * kernel is not paid by pages that never use it — and reuses it after.
-   * The worker entry buffers requests that race its WASM boot, so no
-   * readiness handshake is needed. The crash-settling boot (Phase 35
-   * hardening) settles in-flight requests if the thread ever dies; a
-   * crashed channel is forgotten so the next exchange boots a fresh
-   * worker, and the failure surfaces through the import error state.
+   * The pin is DELIBERATE and capability-driven, not a default claim: the
+   * workbench's session kernel is the SpringRep default, but the exchange
+   * surface serves STEP AND BREP, and OpenCascade `.brep` exists only on
+   * OCCT (SpringRep is STEP-only). The worker entry buffers requests that
+   * race its WASM boot, so no readiness handshake is needed. The
+   * crash-settling boot (Phase 35 hardening) settles in-flight requests
+   * if the thread ever dies; a crashed channel is forgotten so the next
+   * exchange boots a fresh worker, and the failure surfaces through the
+   * import error state.
    */
   const bootOcctWorker = useCallback((): WorkerClient => {
     const existing = occtWorkerRef.current;

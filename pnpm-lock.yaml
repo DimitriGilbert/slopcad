@@ -162,6 +162,9 @@ importers:
       '@slopcad/cad-kernel-occt':
         specifier: workspace:*
         version: link:../../packages/cad-kernel-occt
+      '@slopcad/cad-kernel-springrep':
+        specifier: workspace:*
+        version: link:../../packages/cad-kernel-springrep
       '@slopcad/cad-r3f':
         specifier: workspace:*
         version: link:../../packages/cad-r3f
@@ -460,6 +463,9 @@ importers:
       '@slopcad/cad-kernel-manifold':
         specifier: workspace:*
         version: link:../cad-kernel-manifold
+      '@slopcad/cad-kernel-springrep':
+        specifier: workspace:*
+        version: link:../cad-kernel-springrep
       '@slopcad/config':
         specifier: workspace:*
         version: link:../config
@@ -643,6 +649,31 @@ importers:
       '@slopcad/cad-kernel-manifold':
         specifier: workspace:*
         version: link:../cad-kernel-manifold
+      '@slopcad/cad-kernel-springrep':
+        specifier: workspace:*
+        version: link:../cad-kernel-springrep
+      '@slopcad/config':
+        specifier: workspace:*
+        version: link:../config
+      '@vitest/coverage-istanbul':
+        specifier: 'catalog:'
+        version: 4.1.11(vitest@4.1.11)
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.11(@types/node@26.4.1)(@vitest/coverage-istanbul@4.1.11)(jsdom@30.0.1(@noble/hashes@2.4.0))(vite@8.2.2(@types/node@26.4.1)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1))
+
+  packages/cad-kernel-springrep:
+    dependencies:
+      '@slopcad/cad-core':
+        specifier: workspace:*
+        version: link:../cad-core
+      '@slopcad/cad-kernel':
+        specifier: workspace:*
+        version: link:../cad-kernel
+    devDependencies:
       '@slopcad/config':
         specifier: workspace:*
         version: link:../config
@@ -845,6 +876,9 @@ importers:
       '@slopcad/cad-kernel-occt':
         specifier: workspace:*
         version: link:../cad-kernel-occt
+      '@slopcad/cad-kernel-springrep':
+        specifier: workspace:*
+        version: link:../cad-kernel-springrep
       '@slopcad/cad-react':
         specifier: workspace:*
         version: link:../cad-react

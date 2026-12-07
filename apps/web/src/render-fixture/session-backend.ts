@@ -1,17 +1,24 @@
 /**
- * The geometry backend the render/workbench fixture sessions boot: the
- * real Manifold kernel inside a module worker (see
- * `../worker-fixture/manifold-worker-entry`). The worker protocol carries
- * operations, not capability declarations, so the host pins the booted
- * entry's DECLARED capabilities here — the adapter's own capability
- * constant is the single source of truth, and a session that boots a
- * different worker entry must re-pin this fact from that backend's
- * declaration.
+ * The geometry backend the fixture sessions boot: the real kernel adapters
+ * inside module workers (see `../worker-fixture/*-worker-entry`). The
+ * worker protocol carries operations, not capability declarations, so the
+ * host pins each booted entry's DECLARED capabilities here — the adapter's
+ * own capability constant is the single source of truth, and a session
+ * that boots a different worker entry must re-pin this fact from that
+ * backend's declaration.
  *
  * The bounds inspection (Phase 27.1) displays the tightness fact: bounds
  * of boolean results are the tight axis-aligned boxes only where the
  * kernel declares `tightBooleanBounds`; a kernel without the declaration
  * may report conservative containers, and the readout must say so.
+ *
+ * The default backend (Phase 3 of the SpringRep integration plan) is the
+ * SpringRep exact B-rep kernel — the credible workbench default whose
+ * B-rep surface executes the sweep/loft/blend/edit families exactly. The
+ * Manifold option stays for the fixtures and baselines that pin it
+ * explicitly (byte-determinism), and the OCCT option for compositions
+ * that need the surface-op family or the BREP/IGES exchange SpringRep
+ * honestly declines.
  */
 
 import {
@@ -22,8 +29,16 @@ import {
   OCCT_BACKEND_ID,
   OCCT_KERNEL_CAPABILITIES,
 } from "@slopcad/cad-kernel-occt";
+import {
+  SPRINGREP_KERNEL_ID,
+  SPRINGREP_KERNEL_CAPABILITIES,
+} from "@slopcad/cad-kernel-springrep";
 
-/** The declared capabilities of the backend the fixture sessions boot. */
+/**
+ * The Manifold backend's declaration, pinned from its own capability
+ * constant — the declaration of the mesh-kernel boot the established
+ * fixtures and baselines pin explicitly.
+ */
 export const WORKBENCH_SESSION_BACKEND = {
   /** The backend id the booted worker entry hosts. */
   id: MANIFOLD_BACKEND_ID,
@@ -41,12 +56,30 @@ export const OCCT_SESSION_BACKEND = {
   tightBooleanBounds: OCCT_KERNEL_CAPABILITIES.tightBooleanBounds,
 } as const;
 
-/** The worker backends a fixture session can boot. */
-export type FixtureSessionBackendId = "manifold" | "occt";
+/**
+ * The SpringRep backend's declaration — the session boot's default —
+ * pinned from the adapter's own capability constant. Its
+ * `tightBooleanBounds` is true (the exact B-rep's tight boxes), and the
+ * rest of the declaration the workbench reads lives in the adapter's
+ * constant itself (`surfaceOps`/`intersectionCurve` false — the honest
+ * declines that surface verbatim in the workbench).
+ */
+export const SPRINGREP_SESSION_BACKEND = {
+  id: SPRINGREP_KERNEL_ID,
+  tightBooleanBounds: SPRINGREP_KERNEL_CAPABILITIES.tightBooleanBounds,
+} as const;
 
-/** The backend declaration for the booted backend id. */
+/** The worker backends a fixture session can boot. */
+export type FixtureSessionBackendId = "springrep" | "manifold" | "occt";
+
+/** The backend declaration for the booted backend id (default: springrep). */
 export function sessionBackendOf(
-  backend: FixtureSessionBackendId = "manifold",
-): typeof WORKBENCH_SESSION_BACKEND | typeof OCCT_SESSION_BACKEND {
-  return backend === "occt" ? OCCT_SESSION_BACKEND : WORKBENCH_SESSION_BACKEND;
+  backend: FixtureSessionBackendId = "springrep",
+):
+  | typeof SPRINGREP_SESSION_BACKEND
+  | typeof WORKBENCH_SESSION_BACKEND
+  | typeof OCCT_SESSION_BACKEND {
+  if (backend === "manifold") return WORKBENCH_SESSION_BACKEND;
+  if (backend === "occt") return OCCT_SESSION_BACKEND;
+  return SPRINGREP_SESSION_BACKEND;
 }

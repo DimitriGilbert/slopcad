@@ -6,27 +6,28 @@ Scaffolded with Better-T-Stack — treat `bts.jsonc` as the stack source of trut
 
 pnpm workspaces monorepo, with Turborepo running cross-package tasks.
 
-| Path                           | Package                        | Purpose                                                              |
-| ------------------------------ | ------------------------------ | -------------------------------------------------------------------- |
-| `apps/web`                     | `web`                          | Fullstack TanStack Start app: UI, server routes, tRPC API            |
-| `packages/api`                 | `@slopcad/api`                 | tRPC routers and client                                              |
-| `packages/auth`                | `@slopcad/auth`                | Better Auth                                                          |
-| `packages/db`                  | `@slopcad/db`                  | Drizzle schema + migrations (SQLite)                                 |
-| `packages/env`                 | `@slopcad/env`                 | Typed environment validation                                         |
-| `packages/config`              | `@slopcad/config`              | Shared tsconfig and build config                                     |
-| `packages/cad-core`            | `@slopcad/cad-core`            | CAD document model: commands, parameters, expressions, assemblies    |
-| `packages/cad-kernel`          | `@slopcad/cad-kernel`          | Geometry-kernel contract + feature-executor bridge                   |
-| `packages/cad-kernel-manifold` | `@slopcad/cad-kernel-manifold` | Manifold kernel backend (default)                                    |
-| `packages/cad-kernel-occt`     | `@slopcad/cad-kernel-occt`     | OpenCascade BREP kernel backend                                      |
-| `packages/cad-jscad`           | `@slopcad/cad-jscad`           | JSCAD reference kernel backend (pure JS, in-process)                 |
-| `packages/cad-sketch`          | `@slopcad/cad-sketch`          | 2D parametric sketch domain (entities, constraints, solver contract) |
-| `packages/cad-react`           | `@slopcad/cad-react`           | `CadStore` + React hooks over the document model                     |
-| `packages/cad-r3f`             | `@slopcad/cad-r3f`             | three.js / React Three Fiber rendering (scene, camera, picking)      |
-| `packages/cad-io`              | `@slopcad/cad-io`              | Geometry exchange adapters (STL, OBJ, 3MF, GLB, DXF, SVG)            |
-| `packages/cad-jsx`             | `@slopcad/cad-jsx`             | Deterministic JSX → CadCommand compiler                              |
-| `packages/cad-components`      | `@slopcad/cad-components`      | Reusable parametric components + registry viewer block               |
-| `packages/ui`                  | `@slopcad/ui`                  | Shared UI components (Tailwind CSS v4)                               |
-| `packages/docs-examples`       | `@slopcad/docs-examples`       | Runnable, machine-verified documentation examples                    |
+| Path                            | Package                         | Purpose                                                              |
+| ------------------------------- | ------------------------------- | -------------------------------------------------------------------- |
+| `apps/web`                      | `web`                           | Fullstack TanStack Start app: UI, server routes, tRPC API            |
+| `packages/api`                  | `@slopcad/api`                  | tRPC routers and client                                              |
+| `packages/auth`                 | `@slopcad/auth`                 | Better Auth                                                          |
+| `packages/db`                   | `@slopcad/db`                   | Drizzle schema + migrations (SQLite)                                 |
+| `packages/env`                  | `@slopcad/env`                  | Typed environment validation                                         |
+| `packages/config`               | `@slopcad/config`               | Shared tsconfig and build config                                     |
+| `packages/cad-core`             | `@slopcad/cad-core`             | CAD document model: commands, parameters, expressions, assemblies    |
+| `packages/cad-kernel`           | `@slopcad/cad-kernel`           | Geometry-kernel contract + feature-executor bridge                   |
+| `packages/cad-kernel-springrep` | `@slopcad/cad-kernel-springrep` | SpringRep kernel backend (default)                                   |
+| `packages/cad-kernel-manifold`  | `@slopcad/cad-kernel-manifold`  | Manifold kernel backend                                              |
+| `packages/cad-kernel-occt`      | `@slopcad/cad-kernel-occt`      | OpenCascade BREP kernel backend                                      |
+| `packages/cad-jscad`            | `@slopcad/cad-jscad`            | JSCAD reference kernel backend (pure JS, in-process)                 |
+| `packages/cad-sketch`           | `@slopcad/cad-sketch`           | 2D parametric sketch domain (entities, constraints, solver contract) |
+| `packages/cad-react`            | `@slopcad/cad-react`            | `CadStore` + React hooks over the document model                     |
+| `packages/cad-r3f`              | `@slopcad/cad-r3f`              | three.js / React Three Fiber rendering (scene, camera, picking)      |
+| `packages/cad-io`               | `@slopcad/cad-io`               | Geometry exchange adapters (STL, OBJ, 3MF, GLB, DXF, SVG)            |
+| `packages/cad-jsx`              | `@slopcad/cad-jsx`              | Deterministic JSX → CadCommand compiler                              |
+| `packages/cad-components`       | `@slopcad/cad-components`       | Reusable parametric components + registry viewer block               |
+| `packages/ui`                   | `@slopcad/ui`                   | Shared UI components (Tailwind CSS v4)                               |
+| `packages/docs-examples`        | `@slopcad/docs-examples`        | Runnable, machine-verified documentation examples                    |
 
 ## Commands
 

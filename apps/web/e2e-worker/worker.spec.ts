@@ -4,8 +4,9 @@ import { expect, test } from "@playwright/test";
 /**
  * Phase 10 worker-integration e2e — the phase-level browser gate.
  * Validation criteria from the plan:
- *  - real Manifold executes OFF-THREAD in a real browser Worker (the main
- *    thread keeps servicing animation frames while computations run),
+ *  - the default kernel executes OFF-THREAD in a real browser Worker (the
+ *    main thread keeps servicing animation frames while computations run) —
+ *    SpringRep since it became the fixture's boot backend,
  *  - rapid parameter updates cannot corrupt the visible result: the LAST
  *    parameter's computation is what stays visible, and superseded
  *    computations surface as observable stale drops,
@@ -100,7 +101,7 @@ function expectVolumeCloseTo(actual: number, expected: number): void {
   );
 }
 
-test("real manifold worker computes the plate off the main thread", async ({
+test("real SpringRep worker computes the plate off the main thread", async ({
   page,
 }) => {
   await page.goto("/worker");

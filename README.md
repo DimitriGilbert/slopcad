@@ -131,7 +131,8 @@ slopcad/
     ├── config/              # Shared tsconfig and build config
     ├── cad-core/            # CAD document model (commands, parameters, expressions, assemblies)
     ├── cad-kernel/          # Geometry-kernel contract
-    ├── cad-kernel-manifold/ # Manifold kernel backend (default)
+    ├── cad-kernel-springrep/ # SpringRep kernel backend (default)
+    ├── cad-kernel-manifold/ # Manifold kernel backend
     ├── cad-kernel-occt/     # OpenCascade BREP kernel backend
     ├── cad-jscad/           # JSCAD reference kernel backend
     ├── cad-sketch/          # 2D parametric sketch domain

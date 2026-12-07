@@ -345,6 +345,29 @@ export interface KernelLocalFaceSuiteHint {
   readonly topFace: number;
 }
 
+/**
+ * The helix fixtures' per-kernel subset (the coverage matrix's own
+ * discipline — contract.ts's helix block documents the overlap case as "a
+ * PER-KERNEL subset rule, not a contract-wide rejection", and this is its
+ * touching-profile twin): the contract's battery deems a transported
+ * profile that REACHES the axis (its radial extent's minimum at zero,
+ * material strictly on one side) legal — "touching legal — the revolve
+ * precedent" — and pins its analytic volume. An engine whose screw model
+ * refuses that class (its own structured refusal, message verbatim — not
+ * an approximation) registers the decline here, and the touching probe
+ * asserts the structured `kernel/profile-axis-crossing` answer instead of
+ * the volume. Absent (the default), the touching sweep stays pinned on
+ * every helix kernel — the established registrations run unchanged.
+ */
+export interface KernelHelixSuiteHint {
+  /**
+   * Set `false` exactly when the kernel's `helixSweep` refuses the
+   * axis-touching profile class with the structured
+   * `kernel/profile-axis-crossing` answer.
+   */
+  readonly axisTouchingBuilds: boolean;
+}
+
 /** Per-kernel suite options. */
 export interface KernelContractSuiteOptions {
   /**
@@ -371,6 +394,12 @@ export interface KernelContractSuiteOptions {
    * above); ignored otherwise.
    */
   readonly localFace?: KernelLocalFaceSuiteHint;
+  /**
+   * The helix fixtures' per-kernel touching-profile subset (see
+   * {@link KernelHelixSuiteHint}); absent = touching builds (the
+   * contract's default pin).
+   */
+  readonly helix?: KernelHelixSuiteHint;
 }
 
 /**
@@ -431,6 +460,7 @@ export function defineKernelContractSuite(
   const chamferHint = options.chamfer;
   const shellHint = options.shell;
   const localFaceHint = options.localFace;
+  const axisTouchingBuilds = options.helix?.axisTouchingBuilds ?? true;
   describe(`kernel contract: ${label}`, () => {
     it("declares a backend id and fully-formed boolean capability flags", () => {
       const kernel = createKernel();
@@ -2015,6 +2045,25 @@ export function defineKernelContractSuite(
         unwrapKernelResult(kernel.volume(right), "right-handed volume"),
         EXACT_VOLUME_TOLERANCE,
       );
+      // Taper is the SEPARATE extrudeTaper capability (the contract's
+      // per-kernel subset discipline — contract.ts's helix coverage matrix
+      // documents the same rule for the overlap case, and the extrude
+      // block below gates its taper fixtures on this exact flag): a kernel
+      // whose screw motion carries no radius growth declines the tapered
+      // spine with the structured unsupported answer instead of sweeping a
+      // different solid. The untapered fixtures above stay pinned for
+      // every helix kernel.
+      if (!kernel.capabilities.extrudeTaper) {
+        expectKernelFailure(
+          kernel.helixSweep({
+            ...base,
+            spine: { ...base.spine, taper: length(2) },
+          }),
+          KERNEL_ERROR_CODES.unsupportedOperation,
+          "tapered helix on a kernel without the extrudeTaper capability",
+        );
+        return;
+      }
       // Taper: the exact volume adds the taper/2 mean-radius shift (the
       // Jacobian's linear R(t) integrates to the mean) —
       // V = 2π·3·3·(11 + 1).
@@ -2099,6 +2148,25 @@ export function defineKernelContractSuite(
         KERNEL_ERROR_CODES.profileAxisCrossing,
         "axis-crossing profile",
       );
+      // The touching probe's per-kernel subset (the coverage matrix's
+      // per-kernel overlap rule — contract.ts:1054-1055 — and the
+      // extrudeTaper fixture gates below are its precedents): the
+      // contract deems touching legal (the revolve precedent), and the
+      // default pin builds it to the analytic volume; a kernel whose
+      // screw model refuses the reaching class answers the structured
+      // profile-axis-crossing with its own message verbatim, and the
+      // registration's `helix.axisTouchingBuilds: false` says so.
+      if (!axisTouchingBuilds) {
+        expectKernelFailure(
+          kernel.helixSweep({
+            ...input,
+            loop: rectangleLoop(-10, 1.5, 2, 1.5),
+          }),
+          KERNEL_ERROR_CODES.profileAxisCrossing,
+          "axis-touching profile on a kernel whose screw model refuses it",
+        );
+        return;
+      }
       // Touching the axis stays legal (the revolve precedent).
       const touching = unwrapKernelResult(
         kernel.helixSweep({

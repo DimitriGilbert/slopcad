@@ -290,7 +290,11 @@ const CHAIN_FILLETED_VOLUME = (depthMm: number, radiusMm: number): number =>
   CHAIN_HOLED_VOLUME(depthMm) -
   radiusMm * radiusMm * (1 - Math.PI / 4) * depthMm;
 
-/** The OCCT feature anchors (derived in the workbench suite's docblocks). */
+/**
+ * The feature anchors (derived in the workbench suite's docblocks): the
+ * analytic values both kernels land on, plus the OCCT ruled band the
+ * OCCT-pinned route's helix carries.
+ */
 const DEG5 = (5 * Math.PI) / 180;
 const ROD_VOLUME = Math.PI * 9 * 10;
 const DRAFT_TOP_RADIUS = 3 - 10 * Math.tan(DEG5);
@@ -299,7 +303,9 @@ const DRAFT_VOLUME =
 const THICKEN_VOLUME = 90 * Math.PI - 32 * Math.PI;
 const SPLIT_VOLUME = 45 * Math.PI;
 const RULED_BAND = Math.sin(0.1) / 0.1;
-const HELIX_OCCT = 2 * Math.PI * 3 * 3 * 11 * RULED_BAND;
+/** The helix screw anchor: exact, and the OCCT ruled band over it. */
+const HELIX_EXACT = 2 * Math.PI * 3 * 3 * 11;
+const HELIX_OCCT = HELIX_EXACT * RULED_BAND;
 const ISO_THREAD_DEPTH_MM = (5 * Math.sqrt(3)) / 16;
 const GROOVE_CENTROID_OFFSET_MM =
   (ISO_THREAD_DEPTH_MM / 3) * ((2 * (1 / 4) + 7 / 8) / (1 / 4 + 7 / 8));
@@ -1244,14 +1250,14 @@ test("s07 sketch on a face, pad, and the driving-face edit — geometry follows"
   });
 });
 
-test("s08 the default route renders sweep, helix, and thicken on OCCT", async ({
+test("s08 the default route renders sweep, helix, and thicken on SpringRep", async ({
   sessionPage: page,
 }) => {
   await stage("s08 default-route sweep", async () => {
-    // The default `/workbench-complete` route boots OCCT, so the features
-    // Manifold declines render here: the error surface stays empty, the
-    // timeline entry is valid, and the document volume gains the
-    // analytic body beside the boot plate.
+    // The default `/workbench-complete` route boots the SpringRep kernel,
+    // so the features a mesh kernel declines render here: the error
+    // surface stays empty, the timeline entry is valid, and the document
+    // volume gains the analytic body beside the boot plate.
     await openComplete(page);
     await enterSketchMode(page);
     await drawProfileSquare(page);
@@ -1317,7 +1323,10 @@ test("s08b the default route renders the helix", async ({
         afterDispatch: beforeHelix,
       }),
     );
-    const helixDocument = BOOT_PLATE_VOLUME + SWEEP_VOLUME + HELIX_OCCT;
+    // SpringRep's exact helical sweep lands at the screw anchor exactly
+    // (its adapter suite pins this fixture there), so the default route's
+    // document sum rides the EXACT value, not the OCCT ruled band.
+    const helixDocument = BOOT_PLATE_VOLUME + SWEEP_VOLUME + HELIX_EXACT;
     expect(
       Math.abs(helical - helixDocument) / helixDocument,
       `helical ${String(helical)} vs derived ${String(helixDocument)}`,

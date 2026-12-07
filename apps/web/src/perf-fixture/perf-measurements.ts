@@ -2,22 +2,25 @@
  * The Phase 29 performance measurement suite (in-page): the numbers the
  * `/perf` fixture publishes as one JSON surface for the Playwright perf
  * harness to collect. Every measurement here runs against the REAL
- * production pipeline — the real Manifold worker entry, the real worker
- * client/protocol, the real plate scene (`computePlateWithHole`), the real
- * projection boundary, and the real workbench document with its host diff
+ * production pipeline — the real SpringRep worker entry (the default
+ * kernel), the real worker client/protocol, the real plate scene
+ * (`computePlateWithHole`), the real projection boundary, and the real
+ * workbench document with its host diff
  * (`documentChangeInvalidations` → `markStale` → `regenerate`) — so each
  * published sample is a main-thread observation of shipped bytes, not a
  * synthetic kernel call.
  *
  * ## Metric catalog (the stable sample keys)
  *
- * - `startup.wasmBoot.workerMs` — the worker's OWN measurement (module
- *   evaluation → WASM runtime ready), read from the entry's boot report
- *   (the Phase 29 Manifold twin of the OCCT report).
- * - `startup.bootReport.mainThreadMs` — main thread, `new Worker()` → the
- *   boot report message received (script fetch + module eval + WASM boot).
  * - `startup.firstResponse.mainThreadMs` — main thread, `new Worker()` →
- *   the first protocol response settled (the usable-startup number).
+ *   the first protocol response settled (the usable-startup number, and
+ *   under the SpringRep default the ONLY startup metric: the SpringRep
+ *   worker entry posts no boot report — its module doc records the
+ *   deliberate absence, the report module landing together with a pinned
+ *   baseline — so the former `startup.wasmBoot.workerMs` and
+ *   `startup.bootReport.mainThreadMs` keys are absent from this surface
+ *   until that twin module lands; the perf budgets' re-baseline removed
+ *   their keys alongside).
  * - `op.<operation>.roundTripMs` — per-operation main-thread round trip
  *   (send → response settled) for each operation of the plate chain, plus
  *   `op.chain.plateWithHole.totalMs` for the whole production chain.
@@ -105,7 +108,6 @@ import {
   type WorkerSolidId,
   type WorkerTransport,
 } from "@slopcad/cad-kernel";
-import { manifoldWorkerBootReport } from "@slopcad/cad-kernel-manifold/manifold-worker-boot-report";
 import {
   type LbmStepperConfig,
   createLbmStepper,
@@ -230,7 +232,7 @@ function readEnvironmentSync(): Omit<PerfEnvironment, "webgpuAdapter"> {
   };
 }
 
-/** One fresh Manifold worker channel: the worker, its transport and client. */
+/** One fresh SpringRep worker channel: the worker, its transport and client. */
 interface FreshChannel {
   readonly worker: WorkerCrashPort;
   readonly transport: WorkerTransport;
@@ -239,20 +241,22 @@ interface FreshChannel {
 }
 
 /**
- * Boots the real Manifold worker entry (the same bundler-hosted module the
- * fixtures use), crash-settled (Phase 35 hardening): the boot's own client
- * settles on a thread crash, and `onCrash` lets a probe that built ITS OWN
- * client over the tapped transport close that client too, so a dead
- * thread fails the probe honestly instead of hanging it. The raw port
- * listener a caller adds FIRST sees every message, including the plain
- * non-protocol boot report that the worker client's parse boundary drops.
+ * Boots the real SpringRep worker entry (the same bundler-hosted module
+ * the fixture sessions boot — the default kernel), crash-settled (Phase 35
+ * hardening): the boot's own client settles on a thread crash, and
+ * `onCrash` lets a probe that built ITS OWN client over the tapped
+ * transport close that client too, so a dead thread fails the probe
+ * honestly instead of hanging it. The raw port listener a caller adds
+ * FIRST sees every message, including any plain non-protocol report the
+ * worker client's parse boundary drops (the SpringRep entry posts none —
+ * see {@link probeStartup}).
  */
 function bootChannel(
   onCrash: (failure: WorkerBootFailure) => void,
 ): FreshChannel {
   const boot = bootWorkerChannel(
     new Worker(
-      new URL("../worker-fixture/manifold-worker-entry.ts", import.meta.url),
+      new URL("../worker-fixture/springrep-worker-entry.ts", import.meta.url),
       { type: "module" },
     ),
     onCrash,
@@ -504,30 +508,26 @@ function probe3dFanMrfStepping(): Record<string, number[]> {
 }
 
 /**
- * The startup probe: `STARTUP_BOOT_COUNT` fresh boots, each measured three
- * ways (see the metric catalog). Each boot's first request is a trivial
- * `solid.createBox` so "first response" measures startup, not geometry.
+ * The startup probe: `STARTUP_BOOT_COUNT` fresh boots, each measured the
+ * one way the default kernel's entry supports (see the metric catalog).
+ * Each boot's first request is a trivial `solid.createBox` so "first
+ * response" measures startup, not geometry.
+ *
+ * The SpringRep worker entry posts no boot report (its module doc records
+ * the deliberate absence: the report module and its consuming pinned
+ * baseline land together), so the two former boot-report keys are absent
+ * from the returned surface — publishing them as empty arrays would trip
+ * the driver's must-carry-a-sample aggregation. `firstResponse` is the
+ * usable startup number meanwhile.
  */
 async function probeStartup(): Promise<Record<string, number[]>> {
-  const workerSide: number[] = [];
-  const reportArrival: number[] = [];
   const firstResponse: number[] = [];
   for (let boot = 0; boot < STARTUP_BOOT_COUNT; boot += 1) {
     const created = performance.now();
-    let reportSeen = false;
-    const onMessage = (event: { readonly data: unknown }): void => {
-      if (reportSeen) return;
-      const report = manifoldWorkerBootReport(event.data);
-      if (report === null) return;
-      reportSeen = true;
-      workerSide.push(report.bootMs);
-      reportArrival.push(performance.now() - created);
-    };
     // This probe speaks through the boot's own client: a thread crash
     // settles it (worker/transport-closed) and fails the probe honestly —
     // no additional crash wiring needed.
     const channel = bootChannel(() => {});
-    channel.worker.addEventListener("message", onMessage);
     const client = channel.client;
     // Cleanup runs on EVERY path, not just success: a non-crash rejection
     // (a refused solid.createBox/solid.dispose) must not leak the worker
@@ -543,15 +543,12 @@ async function probeStartup(): Promise<Record<string, number[]>> {
       await client.request("solid.dispose", { solid: box.solid });
     } finally {
       client.close();
-      channel.worker.removeEventListener("message", onMessage);
       channel.dispose();
     }
     // Let the terminated worker's teardown land before the next boot.
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return {
-    "startup.wasmBoot.workerMs": workerSide,
-    "startup.bootReport.mainThreadMs": reportArrival,
     "startup.firstResponse.mainThreadMs": firstResponse,
   };
 }

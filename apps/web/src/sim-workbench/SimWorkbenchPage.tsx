@@ -10,7 +10,7 @@
  *
  * The cad-jsx demo model (`@slopcad/docs-examples`'s `cadjsx/
  * sim-demo-body`) compiles and folds into a parametric document; the
- * real Manifold kernel executing in a real module Web Worker
+ * real default kernel (SpringRep) executing in a real module Web Worker
  * tessellates it through the document-scene computation (the `/render`
  * fixture's session); the merged single-soup tessellation voxelizes
  * through `@slopcad/sim-core`'s voxelizer under the fixture's EXPLICIT
@@ -1816,10 +1816,10 @@ export function SimWorkbenchPage(): ReactElement {
           Simulation Workbench Fixture (Phase 62 + 63)
         </h1>
         <p className="text-muted-foreground text-sm">
-          The demo body (a cad-jsx model) tessellates through the real Manifold
-          worker, voxelizes under an explicit domain, and renders as an
-          occupancy grid — and a saved flow scenario runs the real 2D LBM engine
-          in the sim worker, streaming live fields through the
+          The demo body (a cad-jsx model) tessellates through the real
+          default-kernel worker, voxelizes under an explicit domain, and renders
+          as an occupancy grid — and a saved flow scenario runs the real 2D LBM
+          engine in the sim worker, streaming live fields through the
           committed-application ledger. Staircase boundaries are the honest
           law-S3 scope until a cut-cell phase exists.
         </p>

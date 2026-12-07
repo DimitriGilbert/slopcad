@@ -1,6 +1,6 @@
 /**
  * The component preview pipeline (Phase 32): a reusable CAD component
- * built by the REAL Manifold kernel inside the module worker — the same
+ * built by the REAL SpringRep kernel inside the module worker — the same
  * `solid.*` operation vocabulary every fixture session speaks — through
  * `@slopcad/cad-components`' context kernel (the package's public
  * worker-protocol adapter), then projected into the renderer-neutral
@@ -317,7 +317,7 @@ export interface ComponentPreviewSession {
 
 /**
  * Boots the preview's worker session (client-only, called from an
- * effect): the real Manifold kernel in the module worker behind the
+ * effect): the real SpringRep kernel in the module worker behind the
  * stale-result coordinator, writing the settle surface into the page's
  * named elements. `onApplied` receives every preview state that became
  * the visible one, newest-wins.
@@ -332,7 +332,7 @@ export function bootComponentPreviewSession(
   // the crash lands on the same error surface as build failures.
   const boot = bootWorkerChannel(
     new Worker(
-      new URL("../worker-fixture/manifold-worker-entry.ts", import.meta.url),
+      new URL("../worker-fixture/springrep-worker-entry.ts", import.meta.url),
       { type: "module" },
     ),
     (failure) => {

@@ -5,22 +5,25 @@
  * `cross-kernel-equivalence.test.ts` style. The SAME documents (sketch
  * seams resolving the same loops/paths, the same feature input layouts)
  * run through `createKernelFeatureExecutor` on OCCT (exact BREP), the fake
- * kernel (the analytic Pappus/Simpson reference), and JSCAD (station
- * loft); Manifold, which declares neither capability, is asserted to
- * decline at the BRIDGE gate as a feature diagnostic.
+ * kernel (the analytic Pappus/Simpson reference), JSCAD (station loft),
+ * and SpringRep (exact B-rep — the bridge is kernel-generic, so the
+ * default kernel's feature path must build on it); Manifold, which
+ * declares neither capability, is asserted to decline at the BRIDGE gate
+ * as a feature diagnostic.
  *
  * Band policy (the Phase 21 suite's, inherited):
  *
  * 1. Straight-edge profiles sweep/loft EXACTLY on every implementing
  *    kernel (fake Pappus/Simpson exact over straight-edge polygons; OCCT's
  *    pipe and ruled ThruSections probed exact; JSCAD's slice loft exact on
- *    planar-wall untwisted fixtures), so cross-kernel volume agreement and
- *    analytic agreement are pinned at the 1e-9 relative band and bounds at
- *    1e-9 mm.
+ *    planar-wall untwisted fixtures; SpringRep's exact transported
+ *    profile and ruled sections analytic), so cross-kernel volume
+ *    agreement and analytic agreement are pinned at the 1e-9 relative
+ *    band and bounds at 1e-9 mm.
  * 2. The quarter-bend sweep agrees at the Pappus value
- *    `A·L + |θ|·|d̄|·A` on the fake and OCCT kernels (JSCAD's curved-path
- *    station band keeps it out of the exact tier there — documented, not
- *    asserted).
+ *    `A·L + |θ|·|d̄|·A` on the fake, OCCT, and SpringRep kernels (JSCAD's
+ *    curved-path station band keeps it out of the exact tier there —
+ *    documented, not asserted).
  * 3. Manifold's verdict is structural: the bridge refuses with
  *    `kernel/feature-input-invalid` naming the sweep/loft capability —
  *    the feature-level gate, never a half-built solid.
@@ -66,6 +69,11 @@ import {
   manifoldKernelFromRuntime,
   type ManifoldRuntime,
 } from "@slopcad/cad-kernel-manifold";
+import {
+  createSpringrepNodeRuntime,
+  springrepKernelFromRuntime,
+  type SpringrepRuntime,
+} from "@slopcad/cad-kernel-springrep";
 import {
   assertBoundsEqual,
   assertVolumeClose,
@@ -307,11 +315,13 @@ function runBridge(
 describe("cross-kernel feature equivalence: bridge sweep and loft", () => {
   let occtRuntime: OcctRuntime;
   let manifoldRuntime: ManifoldRuntime;
+  let springrepRuntime: SpringrepRuntime;
 
   beforeAll(async () => {
-    [occtRuntime, manifoldRuntime] = await Promise.all([
+    [occtRuntime, manifoldRuntime, springrepRuntime] = await Promise.all([
       createOcctRuntime(),
       createManifoldRuntime(),
+      createSpringrepNodeRuntime(),
     ]);
   });
 
@@ -319,17 +329,20 @@ describe("cross-kernel feature equivalence: bridge sweep and loft", () => {
   const makeManifold = (): GeometryKernel =>
     manifoldKernelFromRuntime(manifoldRuntime);
   const makeJscad = (): GeometryKernel => createJscadKernel();
+  const makeSpringrep = (): GeometryKernel =>
+    springrepKernelFromRuntime(springrepRuntime);
 
-  it("runs the same sweep document on three distinct registry kernels", () => {
+  it("runs the same sweep document on four distinct registry kernels", () => {
     const occt = makeOcct();
     const fake = createFakeKernel();
     const jscad = makeJscad();
     const manifold = makeManifold();
-    for (const kernel of [occt, fake, jscad, manifold]) {
+    const springrep = makeSpringrep();
+    for (const kernel of [occt, fake, jscad, manifold, springrep]) {
       expect(KERNEL_BACKEND_IDS).toContain(kernel.id);
     }
     // The capability matrix the bridge gates on: Manifold declines both,
-    // the other three implement both.
+    // the other four implement both.
     expect(manifold.capabilities.sweep).toBe(false);
     expect(manifold.capabilities.loft).toBe(false);
     expect(occt.capabilities.sweep).toBe(true);
@@ -338,6 +351,8 @@ describe("cross-kernel feature equivalence: bridge sweep and loft", () => {
     expect(fake.capabilities.loft).toBe(true);
     expect(jscad.capabilities.sweep).toBe(true);
     expect(jscad.capabilities.loft).toBe(true);
+    expect(springrep.capabilities.sweep).toBe(true);
+    expect(springrep.capabilities.loft).toBe(true);
   });
 
   it("sweeps the straight-spine document identically: analytic prism, exact bounds", () => {
@@ -347,7 +362,12 @@ describe("cross-kernel feature equivalence: bridge sweep and loft", () => {
       min: [-5, -5, 0] as const,
       max: [5, 5, 40] as const,
     };
-    for (const kernel of [makeOcct(), createFakeKernel(), makeJscad()]) {
+    for (const kernel of [
+      makeOcct(),
+      createFakeKernel(),
+      makeJscad(),
+      makeSpringrep(),
+    ]) {
       const outcome = runBridge(document, kernel, { path: STRAIGHT_PATH });
       expect(outcome.ok, `${kernel.id} run`).toBe(true);
       if (!outcome.ok || outcome.solid === undefined) continue;
@@ -372,7 +392,7 @@ describe("cross-kernel feature equivalence: bridge sweep and loft", () => {
       min: [-10, -5, 0] as const,
       max: [5, 5, 25] as const,
     };
-    for (const kernel of [makeOcct(), createFakeKernel()]) {
+    for (const kernel of [makeOcct(), createFakeKernel(), makeSpringrep()]) {
       const outcome = runBridge(document, kernel, { path: BENT_PATH });
       expect(outcome.ok, `${kernel.id} run`).toBe(true);
       if (!outcome.ok || outcome.solid === undefined) continue;
@@ -416,15 +436,21 @@ describe("cross-kernel feature equivalence: bridge sweep and loft", () => {
       volume: (1400 * 15) / 6,
       bounds: { min: [-10, -10, 0] as const, max: [10, 10, 15] as const },
     };
-    // Volumes agree at the exact tier on all three. Bounds do not: OCCT's
+    // Volumes agree at the exact tier on all four. Bounds do not: OCCT's
     // BREP bounding containers carry the shape tolerance (probed 1e-7 mm
     // here; the Phase 21 suite uses a 0.05 mm cross-kernel loft band for
     // the same reason) and JSCAD's BSP output is a float-precision
     // approximation of the true ruled boundary — both ride a documented
-    // 1e-6 mm band, the fake kernel's analytic bounds stay exact.
+    // 1e-6 mm band (SpringRep's exact BREP bounds ride the same band),
+    // the fake kernel's analytic bounds stay exact.
     const boundsToleranceOf = (kernel: GeometryKernel): number =>
       kernel.id === "fake" ? EXACT_BOUNDS_TOLERANCE : 1e-6;
-    for (const kernel of [makeOcct(), createFakeKernel(), makeJscad()]) {
+    for (const kernel of [
+      makeOcct(),
+      createFakeKernel(),
+      makeJscad(),
+      makeSpringrep(),
+    ]) {
       for (const [document, expected] of [
         [prism, expectedPrism],
         [taper, expectedTaper],
@@ -452,9 +478,9 @@ describe("cross-kernel feature equivalence: bridge sweep and loft", () => {
     }
   });
 
-  it("re-drives the loft document identically on both exact kernels after parameter.set", () => {
+  it("re-drives the loft document identically on the exact kernels after parameter.set", () => {
     const document = loftDocument(0, 20);
-    for (const kernel of [makeOcct(), createFakeKernel()]) {
+    for (const kernel of [makeOcct(), createFakeKernel(), makeSpringrep()]) {
       const outcome = runBridge(document, kernel, { stations: { [st1]: 50 } });
       expect(outcome.ok, `${kernel.id} run`).toBe(true);
       if (!outcome.ok || outcome.solid === undefined) continue;

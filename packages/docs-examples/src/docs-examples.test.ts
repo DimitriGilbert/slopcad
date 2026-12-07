@@ -214,10 +214,11 @@ describe("guide example: feature regeneration through the bridge", () => {
 });
 
 describe("guide example: the kernel capability matrix", () => {
-  it("declares the four backends with their honest flags", () => {
+  it("declares the five backends with their honest flags", () => {
     expect(KERNEL_CAPABILITY_ROWS.map((row) => row.backendId)).toEqual([
       "manifold",
       "opencascade",
+      "springrep",
       "jscad",
       "fake",
     ]);
@@ -228,6 +229,10 @@ describe("guide example: the kernel capability matrix", () => {
     expect(byId.get("manifold")?.persistentTopology).toBe(false);
     expect(byId.get("opencascade")?.fillet).toBe(true);
     expect(byId.get("opencascade")?.persistentTopology).toBe(true);
+    expect(byId.get("springrep")?.fillet).toBe(true);
+    expect(byId.get("springrep")?.persistentTopology).toBe(true);
+    expect(byId.get("springrep")?.surfaceOps).toBe(false);
+    expect(byId.get("springrep")?.intersectionCurve).toBe(false);
     expect(byId.get("jscad")?.loft).toBe(true);
     expect(byId.get("jscad")?.exactBooleanVolumes).toBe(false);
     expect(byId.get("fake")?.shell).toBe(true);

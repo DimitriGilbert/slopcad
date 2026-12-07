@@ -5,7 +5,8 @@
  * precedent beside it): one extruded plate parameterized by `thickness`,
  * one through bore parameterized by `bore`, the flat five-parameter hole
  * form the workbench's plain-hole flows use — deliberately
- * Manifold-renderable (the fixture boots the default kernel backend), and
+ * default-kernel-renderable (the fixture boots the SpringRep default; the
+ * plain extrude-and-bore vocabulary rides every shipped backend), and
  * deliberately plate-with-a-bore: a mid-plane occupancy slice shows the
  * rectangle minus the circle, the classic voxel-staircase picture the
  * guide's honest-scope section describes.

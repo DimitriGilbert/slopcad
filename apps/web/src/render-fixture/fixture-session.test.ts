@@ -8,6 +8,12 @@
  * top of the dispatch form) turns the synchronous mid-dispatch assertions
  * red; mutating the status derivation turns the "failed"/"idle" pins red.
  *
+ * The file also pins the boot-backend selection (Phase 3 of the SpringRep
+ * integration): the DEFAULT boot constructs the springrep worker entry and
+ * the explicit `"manifold"`/`"occt"` pins construct their own entries —
+ * captured from the stubbed `Worker` constructor, the one observable the
+ * mocked boot leaves real.
+ *
  * The kernel boot and coordinator are mocked with controllable update
  * promises and a captured crash callback: the Worker construction and the
  * coordinator's request traffic are plumbing, while the surface
@@ -289,6 +295,74 @@ describe("bootRenderFixtureSession error-surface reset", () => {
     expect(textOf(STATUS_ID)).toBe("failed");
 
     session.dispose();
+  });
+
+  it("the default boot constructs the springrep worker entry, and the explicit pins still select their backends", () => {
+    // The default-flip proof at the construction site (Phase 3): the
+    // session's Phase 3 default backend boots the springrep worker entry —
+    // the bundler-critical INLINE-literal branch of `./fixture-worker-boot`
+    // — while the explicit pins (`"manifold"` for the byte-determinism
+    // baselines, `"occt"` for the sweep-capable composition) still
+    // construct their own entries. jsdom has no Worker, so the constructor
+    // is a capturing stub; the (mocked) boot never drives it.
+    const constructed: { readonly url: URL; readonly type: string }[] = [];
+    vi.stubGlobal(
+      "Worker",
+      class {
+        constructor(url: URL, options?: { readonly type?: string }) {
+          constructed.push({ url, type: options?.type ?? "classic" });
+        }
+        addEventListener(): void {}
+        removeEventListener(): void {}
+        postMessage(): void {}
+        terminate(): void {}
+      },
+    );
+    const targets = {
+      rootId: ROOT_ID,
+      statusId: STATUS_ID,
+      volumeId: VOLUME_ID,
+      errorId: ERROR_ID,
+    };
+
+    const defaultSession = bootRenderFixtureSession(targets, () => {});
+    const defaultBoot = constructed[constructed.length - 1];
+    if (defaultBoot === undefined) {
+      throw new Error("the default boot constructed no worker");
+    }
+    expect(
+      defaultBoot.url.pathname.endsWith(
+        "worker-fixture/springrep-worker-entry.ts",
+      ),
+    ).toBe(true);
+    expect(defaultBoot.type).toBe("module");
+    defaultSession.dispose();
+
+    const manifoldSession = bootRenderFixtureSession(targets, () => {}, {
+      backend: "manifold",
+    });
+    const manifoldBoot = constructed[constructed.length - 1];
+    if (manifoldBoot === undefined) {
+      throw new Error("the manifold boot constructed no worker");
+    }
+    expect(
+      manifoldBoot.url.pathname.endsWith(
+        "worker-fixture/manifold-worker-entry.ts",
+      ),
+    ).toBe(true);
+    manifoldSession.dispose();
+
+    const occtSession = bootRenderFixtureSession(targets, () => {}, {
+      backend: "occt",
+    });
+    const occtBoot = constructed[constructed.length - 1];
+    if (occtBoot === undefined) {
+      throw new Error("the occt boot constructed no worker");
+    }
+    expect(
+      occtBoot.url.pathname.endsWith("worker-fixture/occt-worker-entry.ts"),
+    ).toBe(true);
+    occtSession.dispose();
   });
 
   it("the document dispatch reports per-body verdicts and clears on success", async () => {

@@ -357,10 +357,13 @@ export function CompleteWorkbenchStatusBar({
 /** Props of {@link CompleteCadWorkbench}. */
 export interface CompleteCadWorkbenchProps {
   /**
-   * The worker backend the engine's session boots. The default `"manifold"`
-   * is the boot state every established baseline pins; `"occt"` serves the
-   * sweep-capable composition (Phase 38 — sweep and loft are honest
-   * declines on Manifold). Boot-time configuration: remount to change it.
+   * The worker backend the engine's session boots. The default
+   * `"springrep"` is the workbench backend — the exact B-rep kernel
+   * executing the sweep/loft/blend/edit families with persistent
+   * construction names; `"occt"` serves the compositions that need the
+   * surface-op family or BREP/IGES exchange SpringRep declines, and
+   * `"manifold"` stays for fixtures and baselines that pin it explicitly.
+   * Boot-time configuration: remount to change it.
    */
   readonly backend?: FixtureSessionBackendId;
   /** Surface replacements, per named slot (see the composition contract). */

@@ -5,14 +5,18 @@ backend implements the `GeometryKernel` interface — primitives, profile
 operations (extrude/revolve/sweep/loft), fillet/chamfer/shell/mirror,
 booleans, transform, measurements, tessellation, dispose — behind opaque
 solid handles, and declares what it can actually do through
-`KernelCapabilities`. Four backends ship:
+`KernelCapabilities`. Five backends ship; the default is `springrep`, the
+exact B-rep kernel every workbench, fixture session, preview, perf probe,
+and standalone viewer boots unless a route pins another backend
+explicitly:
 
-| Backend       | Package                        | Runtime                             | Role                                                             |
-| ------------- | ------------------------------ | ----------------------------------- | ---------------------------------------------------------------- |
-| `manifold`    | `@slopcad/cad-kernel-manifold` | manifold-3d WASM (541 KB)           | the production mesh kernel                                       |
-| `opencascade` | `@slopcad/cad-kernel-occt`     | replicad-opencascadejs WASM (23 MB) | exact BREP: fillet/chamfer/shell, STEP/BREP, persistent topology |
-| `jscad`       | `@slopcad/cad-jscad`           | pure-JS `@jscad/modeling`           | the compatibility/reference backend, in-process                  |
-| `fake`        | `@slopcad/cad-kernel`          | none                                | deterministic, dependency-free; the contract suite's reference   |
+| Backend       | Package                         | Runtime                             | Role                                                                                                         |
+| ------------- | ------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `springrep`   | `@slopcad/cad-kernel-springrep` | SpringRep WASM (~7.6 MB)            | **the default**: exact B-rep — fillet/chamfer/shell, local face ops, persistent topology, STEP-only exchange |
+| `manifold`    | `@slopcad/cad-kernel-manifold`  | manifold-3d WASM (541 KB)           | the production mesh kernel (explicitly pinned fixtures and baselines)                                        |
+| `opencascade` | `@slopcad/cad-kernel-occt`      | replicad-opencascadejs WASM (23 MB) | exact BREP: the surface-op family, intersection curves, IGES/`.brep` exchange — explicitly selectable        |
+| `jscad`       | `@slopcad/cad-jscad`            | pure-JS `@jscad/modeling`           | the compatibility/reference backend, in-process                                                              |
+| `fake`        | `@slopcad/cad-kernel`           | none                                | deterministic, dependency-free; the contract suite's reference                                               |
 
 ## The capability matrix
 
@@ -20,33 +24,33 @@ Read the flags from the kernels' own constants
 (`packages/docs-examples/src/kernel/capabilities.ts` re-exports them; the
 `/docs` page renders this table live):
 
-| capability            | manifold | opencascade | jscad | fake |
-| --------------------- | -------- | ----------- | ----- | ---- |
-| booleans              | ✓        | ✓           | ✓     | ✓    |
-| transformTranslation  | ✓        | ✓           | ✓     | ✓    |
-| transformRotation     | —        | ✓           | ✓     | —    |
-| transformScale        | ✓        | ✓           | ✓     | ✓    |
-| exactPrimitiveVolumes | ✓        | ✓           | ✓     | ✓    |
-| exactBooleanVolumes   | ✓        | ✓           | —     | —    |
-| tightBooleanBounds    | ✓        | ✓           | ✓     | —    |
-| persistentTopology    | —        | ✓           | —     | —    |
-| sweep                 | —        | ✓           | ✓     | ✓    |
-| loft                  | —        | ✓           | ✓     | ✓    |
-| helix                 | —        | ✓           | —     | ✓    |
-| fillet                | —        | ✓           | —     | ✓    |
-| chamfer               | —        | ✓           | —     | ✓    |
-| shell                 | —        | ✓           | —     | ✓    |
-| thicken               | —        | ✓           | —     | ✓    |
-| extrudeTaper          | —        | ✓           | ✓     | ✓    |
-| mirror                | ✓        | ✓           | ✓     | ✓    |
-| surfaceArea           | ✓        | ✓           | ✓     | ✓    |
-| sheets                | —        | ✓           | —     | —    |
-| localFaceOps          | —        | ✓           | —     | —    |
-| surfaceOps            | —        | ✓           | —     | —    |
-| section               | ✓        | ✓           | ✓     | ✓    |
-| sweepWire             | —        | ✓ *         | —     | ✓    |
-| intersectionCurve     | —        | ✓           | —     | —    |
-| hiddenLineRemoval     | —        | ✓           | —     | —    |
+| capability            | manifold | opencascade | springrep | jscad | fake |
+| --------------------- | -------- | ----------- | --------- | ----- | ---- |
+| booleans              | ✓        | ✓           | ✓         | ✓     | ✓    |
+| transformTranslation  | ✓        | ✓           | ✓         | ✓     | ✓    |
+| transformRotation     | —        | ✓           | ✓         | ✓     | —    |
+| transformScale        | ✓        | ✓           | ✓         | ✓     | ✓    |
+| exactPrimitiveVolumes | ✓        | ✓           | ✓         | ✓     | ✓    |
+| exactBooleanVolumes   | ✓        | ✓           | ✓         | —     | —    |
+| tightBooleanBounds    | ✓        | ✓           | ✓         | ✓     | —    |
+| persistentTopology    | —        | ✓           | ✓         | —     | —    |
+| sweep                 | —        | ✓           | ✓         | ✓     | ✓    |
+| loft                  | —        | ✓           | ✓         | ✓     | ✓    |
+| helix                 | —        | ✓           | ✓         | —     | ✓    |
+| fillet                | —        | ✓           | ✓         | —     | ✓    |
+| chamfer               | —        | ✓           | ✓         | —     | ✓    |
+| shell                 | —        | ✓           | ✓         | —     | ✓    |
+| thicken               | —        | ✓           | ✓         | —     | ✓    |
+| extrudeTaper          | —        | ✓           | —         | ✓     | ✓    |
+| mirror                | ✓        | ✓           | ✓         | ✓     | ✓    |
+| surfaceArea           | ✓        | ✓           | ✓         | ✓     | ✓    |
+| sheets                | —        | ✓           | ✓         | —     | —    |
+| localFaceOps          | —        | ✓           | ✓         | —     | —    |
+| surfaceOps            | —        | ✓           | —         | —     | —    |
+| section               | ✓        | ✓           | ✓         | ✓     | ✓    |
+| sweepWire             | —        | ✓ *         | ✓ *       | —     | ✓    |
+| intersectionCurve     | —        | ✓           | —         | —     | —    |
+| hiddenLineRemoval     | —        | ✓           | ✓         | —     | —    |
 
 Phase 47 adds three curve-entity operations. `wire` — a curve entity's
 deterministic polyline, length, and bounds
@@ -57,13 +61,16 @@ equivalence tests) and the op carries no capability flag.
 `sweepWire` sweeps a profile along a 3D wire spine with parallel
 transport: the fake kernel answers the Cavalieri reference `V = A·L`
 exactly (the analytic node), OCCT pipes the spine through
-`BRepOffsetAPI_MakePipeShell` — `✓ *` its probed scope: COLLINEAR
-spines pipe exact (pinned at the prism volume), curved spines DECLINE
-structurally because the binding's pipe over the G0 chordal station
-spine yields inverted solids (negative volume against the reference;
+`BRepOffsetAPI_MakePipeShell` and SpringRep prisms the shared station
+polyline through its native wire sweep — both `✓ *` their probed scope:
+COLLINEAR spines pipe exact (pinned at the prism volume), curved spines
+DECLINE structurally (OCCT's binding pipe over the G0 chordal station
+spine yields inverted solids — negative volume against the reference;
 see the prespike findings — the exact C2 spine waits on the binding's
-`GeomAPI_Interpolate` point-array setter), and JSCAD/Manifold decline
-wholesale (no native sweep primitive / the probed sweep verdict).
+`GeomAPI_Interpolate` point-array setter; SpringRep's curved-spine
+request answers `kernel/unsupported-operation` from its own honesty
+declines), and JSCAD/Manifold decline wholesale (no native sweep
+primitive / the probed sweep verdict).
 `intersectionCurve` sections a solid with a solid or a plane through
 OCCT's `BRepAlgoAPI_Section`, walking the section edges' EXACT geometry
 at the fixed uniform station rule (`BRepAdaptor_Curve.Value` — the
@@ -78,13 +85,15 @@ Phase 53 adds the drawing-view operation. `drawingView` projects a
 solid onto a view plane with EXACT hidden-line removal: OCCT answers
 through `HLRBRep_Algo` + `HLRBRep_HLRToShape` (the probe record is the
 prespike findings' Phase 53 addendum — camera-frame projector, the
-2D-compound menu, the station-rule edge walk), while the fake, Manifold,
-and JSCAD kernels decline structurally (`hiddenLineRemoval: false` — no
-engine-side occlusion model). Callers needing a picture from a non-HLR
-kernel compose cad-core's `edgesOverlayProjection` from `tessellate`
-output; its geometry is fidelity-labelled `"edges-overlay"` (feature
-edges only, every chain visible, no occlusion), never passed off as the
-`"hlr-exact"` class the OCCT route produces.
+2D-compound menu, the station-rule edge walk), and SpringRep answers
+through its own exact HLR (`draw.hiddenLines`, chains in view-plane
+model millimetres), while the fake, Manifold, and JSCAD kernels decline
+structurally (`hiddenLineRemoval: false` — no engine-side occlusion
+model). Callers needing a picture from a non-HLR kernel compose
+cad-core's `edgesOverlayProjection` from `tessellate` output; its
+geometry is fidelity-labelled `"edges-overlay"` (feature edges only,
+every chain visible, no occlusion), never passed off as the
+`"hlr-exact"` class the OCCT and SpringRep routes produce.
 
 Every capability-gated decline answers the structured
 `kernel/unsupported-operation` — Manifold's `sweep`, its `fillet`,
@@ -99,8 +108,11 @@ targets structurally) with the cut solid riding the split composition,
 and the mesh kernels (Manifold, JSCAD) by the same covering-box
 composition through their own exact booleans with the cap faces summed
 over the cut solid's own boundary mesh — the mesh-tessellated-honest
-band. A plane that misses or grazes the target answers the structured
-`kernel/section-empty` on every kernel, never a zero-area face.
+band. SpringRep's section is exact like OCCT's: one engine half-space
+cut yields the kept solid AND the cross-section face's exact
+area/centroid. A plane that misses or grazes the target answers the
+structured `kernel/section-empty` on every kernel, never a zero-area
+face.
 Phase 41's additions: the uniform
 `transformScale` is the mirror precedent (every kernel implements it —
 OCCT through `gp_Trsf.SetScale`, the mesh kernels through their affine
@@ -112,13 +124,21 @@ OCCT (`BRepOffsetAPI_DraftAngle`, declining ellipse/spline loops per
 shape — its face domain is planar/cylindrical) and the chord-model
 kernels (the fake kernel's two-station inset loft, JSCAD's
 `extrudeFromSlices` pair), while Manifold declines — its extrude's
-uniform top-scale is a provably different solid, never a draft. The
-`helix` flag carries one per-kernel
+uniform top-scale is a provably different solid, never a draft — and
+SpringRep declines too (no extrude draft parameter and no exact
+composition; the honest refusal, never the wrong plain prism).
+The `helix` flag carries one per-kernel
 subset twist: the fake kernel's analytic screw-solid model declines
 OVERLAPPING turns (`kernel/helix-turn-overlap`) rather than
 overcounting, while OCCT builds them — the general helical sweep is
 OCCT territory (its ruled meridian stations sit at the derived
-`sin(Δθ)/Δθ` chord band of the exact screw volume).
+`sin(Δθ)/Δθ` chord band of the exact screw volume). SpringRep's screw
+sweep carries the transported profile natively, so its volumes are the
+EXACT closed form; it declines overlapping turns engine-native (the
+fake kernel's subset discipline) and declines an axis-TOUCHING profile
+(`kernel/profile-axis-crossing` — the wrapper's screw battery; the
+per-kernel narrowing declared through the contract suite's
+`axisTouchingBuilds: false` hint).
 That discipline is the point of the flags: callers and suites branch on
 the declaration upfront instead of discovering limits through failures.
 
@@ -130,19 +150,20 @@ type except the threaded one is one revolved meridian per position plus
 one subtract (`revolve` + `booleans`, which every kernel implements),
 and the threaded type adds Phase 40's ISO ridge sweep (`helix`):
 
-| structured hole type                         | manifold | opencascade | jscad | fake |
-| -------------------------------------------- | -------- | ----------- | ----- | ---- |
-| straight / counterbore / countersink / taper | ✓        | ✓           | ✓     | ✓    |
-| threaded (pilot + ISO ridge)                 | —        | ✓           | —     | ✓    |
+| structured hole type                         | manifold | opencascade | springrep | jscad | fake |
+| -------------------------------------------- | -------- | ----------- | --------- | ----- | ---- |
+| straight / counterbore / countersink / taper | ✓        | ✓           | ✓         | ✓     | ✓    |
+| threaded (pilot + ISO ridge)                 | —        | ✓           | ✓         | —     | ✓    |
 
 The threaded decline is the bridge's capability gate (a feature
 diagnostic naming the `helix` flag, before any geometry — the
 mirror/scale precedent), not a per-call `kernel/unsupported-operation`.
 Volumes: straight-edge meridians revolve to EXACT analytic
-cylinders/cones on the fake kernel (Pappus closed form) and OCCT
-(BREP), with the mesh kernels inside their documented sweep-angle chord
-band; the threaded ridge rides Phase 40's exact screw-volume model and
-OCCT's ruled band.
+cylinders/cones on the fake kernel (Pappus closed form), OCCT (BREP),
+and SpringRep (exact B-rep), with the mesh kernels inside their
+documented sweep-angle chord band; the threaded ridge rides Phase 40's
+exact screw-volume model, SpringRep's native screw sweep, and OCCT's
+ruled band.
 
 Phase 43's pattern & mirror completion adds NO new capability flags —
 it needs none: the three new feature kinds (`patternFeature`,
@@ -169,6 +190,11 @@ import {
 } from "@slopcad/cad-kernel-manifold";
 const kernel = manifoldKernelFromRuntime(await createManifoldRuntime());
 
+// SpringRep, the default kernel (Node form; the browser worker entry
+// pins the committed artifact with Vite's `?url`):
+import { createSpringrepKernel } from "@slopcad/cad-kernel-springrep";
+const springrep = await createSpringrepKernel();
+
 // The fake kernel needs nothing:
 import { createFakeKernel } from "@slopcad/cad-kernel";
 const fake = createFakeKernel();
@@ -178,7 +204,9 @@ The runtime is a per-JavaScript-context singleton; use one kernel per
 bridge (and per regeneration run). Browser bundles pin the wasm asset
 with `import wasmUrl from "manifold-3d/manifold.wasm?url"` and hand it
 to `createManifoldRuntime({ locateFile: () => wasmUrl })` — the
-consumer fixture and the `/docs` page both do exactly this.
+consumer fixture and the `/docs` page both do exactly this; the
+SpringRep worker entry pins its committed artifact the same `?url` way
+(see `@slopcad/cad-kernel-springrep`'s `springrep-worker.web`).
 
 ## Testing equality
 

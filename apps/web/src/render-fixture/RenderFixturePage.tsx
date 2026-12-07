@@ -4,8 +4,9 @@
  *
  * ## Pipeline
  *
- * The real Manifold kernel executing in a real module Web Worker computes
- * the plate; the measurement converts through the public cad-core projection
+ * The real default kernel (SpringRep) executing in a real module Web
+ * Worker computes the plate; the measurement converts through the public
+ * cad-core projection
  * boundary into a {@link RenderProjection} with its deterministic camera
  * spec; the cad-r3f `CadScene` renders it under demand-frameloop
  * discipline. On top of that, the fixture now boots a cad-core tool runtime
@@ -397,7 +398,7 @@ export function RenderFixturePage() {
           Phase 13 Tool Fixture (deterministic scene)
         </h1>
         <p className="text-muted-foreground text-sm">
-          Real Manifold worker → plate → render projection → deterministic CAD
+          Real SpringRep worker → plate → render projection → deterministic CAD
           scene, driven by headless CAD tools: select (click replaces,
           shift-click toggles), measure (two picks), translate (drag; commits a
           parameter.set transaction and moves the plate), rotate (drag; commits

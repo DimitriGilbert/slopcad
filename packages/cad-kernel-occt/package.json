@@ -28,6 +28,7 @@
   "devDependencies": {
     "@slopcad/cad-jscad": "workspace:*",
     "@slopcad/cad-kernel-manifold": "workspace:*",
+    "@slopcad/cad-kernel-springrep": "workspace:*",
     "@slopcad/config": "workspace:*",
     "@vitest/coverage-istanbul": "catalog:",
     "typescript": "catalog:",

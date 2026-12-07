@@ -333,7 +333,7 @@ export function DocsPage(): React.JSX.Element {
             <Panel className="overflow-x-auto">
               <table className="w-full min-w-[720px] border-collapse">
                 <caption className="sr-only">
-                  Declared capabilities of the four geometry kernel backends
+                  Declared capabilities of the five geometry kernel backends
                 </caption>
                 <thead>
                   <tr className="border-b border-rule bg-well/60">

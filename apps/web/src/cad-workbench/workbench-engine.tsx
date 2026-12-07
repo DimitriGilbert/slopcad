@@ -257,9 +257,10 @@ interface DerivationPrevious {
 
 /**
  * The session settle-surface ids the booted fixture session writes into,
- * plus the worker backend the session boots (default `"manifold"` — the
- * boot state every established baseline pins; the sweep-capable
- * composition boots `"occt"`, Phase 38).
+ * plus the worker backend the session boots (default `"springrep"` — the
+ * workbench default; compositions needing the surface-op family or
+ * BREP/IGES exchange boot `"occt"`, and byte-determinism baselines may
+ * pin `"manifold"`).
  */
 export interface WorkbenchEngineSurface {
   /** The element receiving the settle `data-*` attributes. */
