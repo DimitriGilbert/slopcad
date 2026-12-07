@@ -195,12 +195,6 @@
       "module": "routes/workbench-complete"
     },
     {
-      "id": "/workbench-complete-occt",
-      "path": "/workbench-complete-occt",
-      "fullPath": "/workbench-complete-occt",
-      "module": "routes/workbench-complete-occt"
-    },
-    {
       "id": "/workbench-sim",
       "path": "/workbench-sim",
       "fullPath": "/workbench-sim",
@@ -521,9 +515,11 @@
             "apps/web/src/cad-workbench/drawing-workbench.tsx",
             "apps/web/src/cad-workbench/feature-timeline-strip.tsx",
             "apps/web/src/cad-workbench/hole-ghost.tsx",
+            "apps/web/src/cad-workbench/kernel-selector.tsx",
             "apps/web/src/cad-workbench/measurement-section.tsx",
             "apps/web/src/cad-workbench/topology-pick-panel.tsx",
             "apps/web/src/cad-workbench/viewport-view-tools.tsx",
+            "apps/web/src/cad-workbench/zones/sketch-hint-card.tsx",
             "apps/web/src/cad-workbench/zones/workbench-inspector-rail.tsx",
             "apps/web/src/cad-workbench/zones/workbench-model-rail.tsx",
             "apps/web/src/cad-workbench/zones/workbench-tool-strip.tsx",
@@ -770,7 +766,7 @@
         {
           "value": "Dismiss the getting-started hint",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/zones/sketch-hint-card.tsx"
           ]
         },
         {
@@ -875,6 +871,12 @@
           "value": "Force-refresh the model catalog",
           "files": [
             "apps/web/src/agent/chat/agent-settings.tsx"
+          ]
+        },
+        {
+          "value": "Geometry kernel",
+          "files": [
+            "apps/web/src/cad-workbench/kernel-selector.tsx"
           ]
         },
         {
@@ -1327,6 +1329,7 @@
         "apps/web/src/cad-workbench/drawing-workbench.tsx",
         "apps/web/src/cad-workbench/feature-forms.tsx",
         "apps/web/src/cad-workbench/feature-timeline-strip.tsx",
+        "apps/web/src/cad-workbench/kernel-selector.tsx",
         "apps/web/src/cad-workbench/topology-pick-panel.tsx",
         "apps/web/src/cad-workbench/viewport-view-tools.tsx",
         "apps/web/src/cad-workbench/zones/workbench-inspector-rail.tsx",
@@ -1563,6 +1566,7 @@
       "origin": "jsx",
       "values": [],
       "dynamicFiles": [
+        "apps/web/src/cad-workbench/kernel-selector.tsx",
         "packages/ui/src/components/cad/cad-configuration-panel.tsx",
         "packages/ui/src/components/cad/cad-sketch-toolbar.tsx",
         "packages/ui/src/components/cad/cad-toolbar.tsx"
@@ -2244,7 +2248,7 @@
       ],
       "dynamicFiles": [
         "apps/web/src/cad-workbench/CadChainWorkbenchPage.tsx",
-        "apps/web/src/cad-workbench/workbench-engine.tsx",
+        "apps/web/src/cad-workbench/engine/frame-ledger.ts",
         "apps/web/src/component-preview/ComponentPreviewPage.tsx",
         "apps/web/src/io-fixture/MeshIoPage.tsx",
         "apps/web/src/perf-fixture/PerfFixturePage.tsx",
@@ -3911,6 +3915,21 @@
       ],
       "dynamicFiles": [
         "packages/ui/src/components/formedible/fields/field-wrapper.tsx"
+      ]
+    },
+    {
+      "attribute": "data-kernel",
+      "origin": "jsx",
+      "values": [
+        {
+          "value": "springrep",
+          "files": [
+            "apps/web/src/cad-workbench/complete-workbench.tsx"
+          ]
+        }
+      ],
+      "dynamicFiles": [
+        "apps/web/src/cad-workbench/complete-workbench.tsx"
       ]
     },
     {
@@ -6959,7 +6978,7 @@
         {
           "value": "body-rename-dialog",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/feature-dialog-host.tsx"
           ]
         },
         {
@@ -7055,7 +7074,7 @@
         {
           "value": "complete-clear-import",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/hud-corners.tsx"
           ]
         },
         {
@@ -7355,13 +7374,13 @@
         {
           "value": "feature-form-dialog",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/feature-dialog-host.tsx"
           ]
         },
         {
           "value": "feature-form-error",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx",
+            "apps/web/src/cad-workbench/feature-dialog-host.tsx",
             "apps/web/src/cad-workbench/topology-pick-panel.tsx"
           ]
         },
@@ -7424,6 +7443,12 @@
           "value": "io-import-readout",
           "files": [
             "apps/web/src/io-fixture/MeshIoPage.tsx"
+          ]
+        },
+        {
+          "value": "kernel-selector",
+          "files": [
+            "apps/web/src/cad-workbench/kernel-selector.tsx"
           ]
         },
         {
@@ -7741,7 +7766,7 @@
         {
           "value": "sketch-on-face-note",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/hud-corners.tsx"
           ]
         },
         {
@@ -8204,25 +8229,25 @@
         {
           "value": "workbench-sketch-hint",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/zones/sketch-hint-card.tsx"
           ]
         },
         {
           "value": "workbench-sketch-hint-dismiss",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/zones/sketch-hint-card.tsx"
           ]
         },
         {
           "value": "workbench-sketch-hint-primitive",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/zones/sketch-hint-card.tsx"
           ]
         },
         {
           "value": "workbench-sketch-hint-start",
           "files": [
-            "apps/web/src/cad-workbench/complete-workbench.tsx"
+            "apps/web/src/cad-workbench/zones/sketch-hint-card.tsx"
           ]
         },
         {
@@ -8295,6 +8320,7 @@
       "dynamicFiles": [
         "apps/web/src/agent/chat/agent-settings.tsx",
         "apps/web/src/cad-workbench/interference-workbench.tsx",
+        "apps/web/src/cad-workbench/kernel-selector.tsx",
         "apps/web/src/cad-workbench/viewport-view-tools.tsx",
         "apps/web/src/cad-workbench/zones/workbench-tool-strip.tsx",
         "apps/web/src/components/scheme-picker.tsx",
@@ -8751,7 +8777,8 @@
           "files": [
             "apps/web/src/agent/chat/agent-model-picker.tsx",
             "apps/web/src/agent/chat/agent-settings.tsx",
-            "apps/web/src/cad-workbench/complete-workbench.tsx",
+            "apps/web/src/cad-workbench/feature-dialog-host.tsx",
+            "apps/web/src/cad-workbench/hud-corners.tsx",
             "apps/web/src/cad-workbench/topology-pick-panel.tsx",
             "apps/web/src/component-preview/ComponentPreviewPage.tsx",
             "apps/web/src/routes/_auth/dashboard.tsx",
@@ -8884,6 +8911,7 @@
         {
           "value": "radiogroup",
           "files": [
+            "apps/web/src/cad-workbench/kernel-selector.tsx",
             "packages/ui/src/components/cad/cad-configuration-panel.tsx",
             "packages/ui/src/components/formedible/fields/rating-field.tsx"
           ]

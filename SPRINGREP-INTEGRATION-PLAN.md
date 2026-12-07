@@ -162,7 +162,7 @@ Sequential (≈15 small edits). Files:
 - Docs: `docs/guides/kernels.md` backend table + default note; `docs/guides/custom-kernels.md` untouched (procedure doc).
 - `AGENTS.md`: package table row for `packages/cad-kernel-springrep`; fix the "Manifold kernel backend (default)" line → SpringRep.
 - WebMCP prose (not manifest keys): `apps/web/src/webmcp/cad-skill.ts:162`, `workbench-tools.ts` Manifold-topology notes — update to SpringRep-as-default truth.
-- **Keep** explicitly-pinned OCCT/Manifold surfaces: `/workbench-complete-occt`, `/worker-occt`, occt fixture pages — they remain as comparison/coverage surfaces (their pins are explicit, not defaults).
+- **Keep** explicitly-pinned OCCT/Manifold surfaces: `/worker-occt`, occt fixture pages — they remain as comparison/coverage surfaces (their pins are explicit, not defaults). `/workbench-complete-occt` was later retired in favor of the ONE-route kernel selector: `/workbench-complete?kernel=occt` boots the same composition under the same `workbench-complete-occt-root` id (the selector + the palette's Kernel rows switch it in place — see `CompleteWorkbenchPage`).
 
 **Validation**: grep-level audit by validator that NO default selection point still resolves to a non-springrep backend; check-types + lint + format:check.
 

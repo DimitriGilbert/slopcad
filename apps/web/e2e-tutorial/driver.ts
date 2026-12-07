@@ -676,7 +676,7 @@ export interface TutorialDriver {
    * the hint human-paced, and waits the settled first scene (the session
    * `openComplete` shape, pointer-first). The kernel picks the route:
    * "manifold" (the default — `/workbench-complete`) or "occt"
-   * (`/workbench-complete-occt`, where the sweep/loft/surface features
+   * (`/workbench-complete?kernel=occt`, where the sweep/loft/surface features
    * execute as real BREP solids instead of honest declines).
    */
   arriveAtWorkbench(kernel?: "manifold" | "occt"): Promise<string>;
@@ -732,7 +732,9 @@ function createTutorialDriver(page: Page): TutorialDriver {
     ): Promise<string> {
       const rootId = kernel === "occt" ? OCCT_ROOT : COMPLETE_ROOT;
       await page.goto(
-        kernel === "occt" ? "/workbench-complete-occt" : "/workbench-complete",
+        kernel === "occt"
+          ? "/workbench-complete?kernel=occt"
+          : "/workbench-complete",
       );
       await humanDismissHint(page);
       return waitForRootSettle(page, rootId);

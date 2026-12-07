@@ -17,7 +17,7 @@ import { SKETCH_CANVAS } from "../src/cad-workbench/sketch-editor";
  * one feature cutting MANY holes) — with the preview ghost's machine
  * surface asserted while the dialog is open.
  *
- * Route: `/workbench-complete-occt` — the helix-capable backend, so the
+ * Route: `/workbench-complete?kernel=occt` — the helix-capable backend, so the
  * composition runs the real OCCT revolve/subtract (exact analytic volumes;
  * the threaded type additionally needs the helix capability, pinned in the
  * unit suites).
@@ -229,7 +229,7 @@ test("hole dialog: a counterbore lands on the derived volume, ghost and all, and
   page,
 }) => {
   test.setTimeout(120_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await extrudePlate(page);
 
@@ -325,7 +325,7 @@ test("hole dialog: a positions sketch cuts MANY holes from one feature", async (
   page,
 }) => {
   test.setTimeout(120_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await extrudePlate(page);
 

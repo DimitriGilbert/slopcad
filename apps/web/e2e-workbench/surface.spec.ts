@@ -1,6 +1,6 @@
 /**
  * Phase 49 surface-workflow e2e — the roadmap's validation gate on the
- * OCCT composition (`/workbench-complete-occt`): the surface tab authors a
+ * OCCT composition (`/workbench-complete?kernel=occt`): the surface tab authors a
  * BASE SHEET on a datum plane, TRIMS it by a second sheet, and THICKENS
  * the trimmed sheet into a solid whose settled volume lands on the
  * analytic value. Every operation routes through the COMMAND MENU (Ctrl+K
@@ -165,7 +165,7 @@ test("surface: base sheet → trim → thicken lands on the analytic 400 mm³, a
   page,
 }) => {
   test.setTimeout(180_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, ROOT);
   const dismiss = page.locator('[data-testid="workbench-sketch-hint-dismiss"]');
   if (await dismiss.isVisible()) {

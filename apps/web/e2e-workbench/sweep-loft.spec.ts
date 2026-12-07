@@ -12,7 +12,7 @@ import { SKETCH_CANVAS } from "../src/cad-workbench/sketch-editor";
  *
  * Two compositions, two engines:
  *
- *  - `/workbench-complete-occt` — the OCCT-pinned route: the REAL OCCT
+ *  - `/workbench-complete?kernel=occt` — the OCCT-pinned route: the REAL OCCT
  *    kernel executes `solid.sweep`/`solid.loft` in the worker, and the
  *    settled volumes land on the analytic values (square profile 20×20
  *    along a 40 mm spine → 16000 mm³; square ±10 → square ±5 lofted over
@@ -160,7 +160,7 @@ function volumeNear(value: number, expected: number): boolean {
 test("sweep: two saved sketches sweep into the analytic tube on OCCT", async ({
   page,
 }) => {
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // Sketch 1: the profile.
@@ -223,7 +223,7 @@ test("loft: ordered sections loft to the Simpson volume and a station edit re-dr
   page,
 }) => {
   test.setTimeout(90_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // Two saved section sketches: ±10 and ±5 squares.

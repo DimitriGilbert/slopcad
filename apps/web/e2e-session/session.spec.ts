@@ -127,7 +127,6 @@ const PLANNED_ROUTES: readonly string[] = [
   "/",
   "/workbench",
   "/workbench-complete",
-  "/workbench-complete-occt",
   "/workbench-chain",
   "/workbench-assembly",
   "/workbench-assembly-motion",
@@ -1787,11 +1786,69 @@ test("s11c the isometric 4-view series export", async ({
   });
 });
 
+test("s11d the kernel selector: one route, three kernels, the remount law", async ({
+  sessionPage: page,
+}) => {
+  // Three kernel boots in one stage (the OCCT wasm is 23 MB — this is its
+  // first load of the session), each with its own settle: the s11c
+  // multi-wait precedent's explicit bump.
+  test.setTimeout(60_000);
+  await stage("s11d kernel selector", async () => {
+    // The default boot: SpringRep under the default root, the selector
+    // mounted on the status row with all three kernels (the default
+    // first) and the machine surface telling the boot truth.
+    await openComplete(page);
+    await expect(page.locator(COMPLETE)).toHaveAttribute(
+      "data-kernel",
+      "springrep",
+    );
+    const selector = page.locator('[data-testid="kernel-selector"]');
+    await expect(selector).toBeVisible();
+    await expect(selector).toHaveAttribute("role", "radiogroup");
+    for (const kernel of ["springrep", "occt", "manifold"]) {
+      await expect(
+        page.locator(`[data-testid="kernel-option-${kernel}"]`),
+      ).toBeAttached();
+    }
+    await expect(
+      page.locator('[data-testid="kernel-option-springrep"] input'),
+    ).toBeChecked();
+    cover("kernel-springrep");
+
+    // The selector switch to OCCT: the REMOUNT LAW — the body unmounts
+    // and re-boots under the OCCT root (every locator keyed to the
+    // retired /workbench-complete-occt route's root keeps answering),
+    // the document store survives above the key, and the boot plate
+    // re-settles on the new kernel.
+    await page.locator('[data-testid="kernel-option-occt"]').click();
+    await expect(page.locator(OCCT)).toHaveAttribute("data-kernel", "occt");
+    await waitForRootSettle(page, OCCT_ROOT);
+    cover("kernel-occt");
+
+    // The palette's Kernel rows run the SAME onChange: the Manifold row
+    // re-boots the mesh kernel under the default root, and the URL
+    // carries the boot (replaceState — a reloaded link reboots it).
+    await openCommandMenu(page, OCCT_ROOT);
+    await page.locator('[data-cad-command-id="kernel-manifold"]').click();
+    await expect(page.locator(COMPLETE)).toHaveAttribute(
+      "data-kernel",
+      "manifold",
+    );
+    await waitForRootSettle(page, COMPLETE_ROOT);
+    await expect(page).toHaveURL(/\/workbench-complete\?kernel=manifold$/);
+    cover("kernel-manifold");
+  });
+});
+
 test("s12 OCCT sweep and loft land on the analytic volumes", async ({
   sessionPage: page,
 }) => {
   await stage("s12 occt sweep + loft", async () => {
-    walk("/workbench-complete-occt");
+    // The OCCT stages walk the SAME /workbench-complete route — the boot
+    // is the `?kernel=occt` search param (openComplete's OCCT_ROOT path);
+    // the retired /workbench-complete-occt route pinned the same kernel
+    // through its own root, which the param boot still keys to.
+    walk("/workbench-complete");
 
     // SWEEP: profile + path sketches → the analytic tube, then the
     // undo/redo round trip (the sweep suite's journey).

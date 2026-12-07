@@ -29,7 +29,6 @@ import { Route as WorkbenchAssemblyInterferenceRouteImport } from './routes/work
 import { Route as WorkbenchAssemblyMotionRouteImport } from './routes/workbench-assembly-motion'
 import { Route as WorkbenchChainRouteImport } from './routes/workbench-chain'
 import { Route as WorkbenchCompleteRouteImport } from './routes/workbench-complete'
-import { Route as WorkbenchCompleteOcctRouteImport } from './routes/workbench-complete-occt'
 import { Route as WorkbenchSimRouteImport } from './routes/workbench-sim'
 import { Route as WorkerRouteImport } from './routes/worker'
 import { Route as WorkerFilletRouteImport } from './routes/worker-fillet'
@@ -146,11 +145,6 @@ const WorkbenchCompleteRoute = WorkbenchCompleteRouteImport.update({
   path: '/workbench-complete',
   getParentRoute: () => rootRouteImport,
 } as any)
-const WorkbenchCompleteOcctRoute = WorkbenchCompleteOcctRouteImport.update({
-  id: '/workbench-complete-occt',
-  path: '/workbench-complete-occt',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const WorkbenchSimRoute = WorkbenchSimRouteImport.update({
   id: '/workbench-sim',
   path: '/workbench-sim',
@@ -247,7 +241,6 @@ export interface FileRoutesByFullPath {
   '/workbench-assembly-motion': typeof WorkbenchAssemblyMotionRoute
   '/workbench-chain': typeof WorkbenchChainRoute
   '/workbench-complete': typeof WorkbenchCompleteRoute
-  '/workbench-complete-occt': typeof WorkbenchCompleteOcctRoute
   '/workbench-sim': typeof WorkbenchSimRoute
   '/worker': typeof WorkerRoute
   '/worker-fillet': typeof WorkerFilletRoute
@@ -284,7 +277,6 @@ export interface FileRoutesByTo {
   '/workbench-assembly-motion': typeof WorkbenchAssemblyMotionRoute
   '/workbench-chain': typeof WorkbenchChainRoute
   '/workbench-complete': typeof WorkbenchCompleteRoute
-  '/workbench-complete-occt': typeof WorkbenchCompleteOcctRoute
   '/workbench-sim': typeof WorkbenchSimRoute
   '/worker': typeof WorkerRoute
   '/worker-fillet': typeof WorkerFilletRoute
@@ -323,7 +315,6 @@ export interface FileRoutesById {
   '/workbench-assembly-motion': typeof WorkbenchAssemblyMotionRoute
   '/workbench-chain': typeof WorkbenchChainRoute
   '/workbench-complete': typeof WorkbenchCompleteRoute
-  '/workbench-complete-occt': typeof WorkbenchCompleteOcctRoute
   '/workbench-sim': typeof WorkbenchSimRoute
   '/worker': typeof WorkerRoute
   '/worker-fillet': typeof WorkerFilletRoute
@@ -362,7 +353,6 @@ export interface FileRouteTypes {
     | '/workbench-assembly-motion'
     | '/workbench-chain'
     | '/workbench-complete'
-    | '/workbench-complete-occt'
     | '/workbench-sim'
     | '/worker'
     | '/worker-fillet'
@@ -399,7 +389,6 @@ export interface FileRouteTypes {
     | '/workbench-assembly-motion'
     | '/workbench-chain'
     | '/workbench-complete'
-    | '/workbench-complete-occt'
     | '/workbench-sim'
     | '/worker'
     | '/worker-fillet'
@@ -437,7 +426,6 @@ export interface FileRouteTypes {
     | '/workbench-assembly-motion'
     | '/workbench-chain'
     | '/workbench-complete'
-    | '/workbench-complete-occt'
     | '/workbench-sim'
     | '/worker'
     | '/worker-fillet'
@@ -476,7 +464,6 @@ export interface RootRouteChildren {
   WorkbenchAssemblyMotionRoute: typeof WorkbenchAssemblyMotionRoute
   WorkbenchChainRoute: typeof WorkbenchChainRoute
   WorkbenchCompleteRoute: typeof WorkbenchCompleteRoute
-  WorkbenchCompleteOcctRoute: typeof WorkbenchCompleteOcctRoute
   WorkbenchSimRoute: typeof WorkbenchSimRoute
   WorkerRoute: typeof WorkerRoute
   WorkerFilletRoute: typeof WorkerFilletRoute
@@ -632,13 +619,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkbenchCompleteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/workbench-complete-occt': {
-      id: '/workbench-complete-occt'
-      path: '/workbench-complete-occt'
-      fullPath: '/workbench-complete-occt'
-      preLoaderRoute: typeof WorkbenchCompleteOcctRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/workbench-sim': {
       id: '/workbench-sim'
       path: '/workbench-sim'
@@ -786,7 +766,6 @@ const rootRouteChildren: RootRouteChildren = {
   WorkbenchAssemblyMotionRoute: WorkbenchAssemblyMotionRoute,
   WorkbenchChainRoute: WorkbenchChainRoute,
   WorkbenchCompleteRoute: WorkbenchCompleteRoute,
-  WorkbenchCompleteOcctRoute: WorkbenchCompleteOcctRoute,
   WorkbenchSimRoute: WorkbenchSimRoute,
   WorkerRoute: WorkerRoute,
   WorkerFilletRoute: WorkerFilletRoute,

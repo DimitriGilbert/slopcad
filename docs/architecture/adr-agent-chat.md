@@ -732,7 +732,7 @@ router chunk inlined `use-sync-external-store/shim` (CJS) with a runtime
 `require("react")` that loaded a SECOND React instance from disk, and
 Base UI's `useStore` read that instance's null dispatcher during
 `renderToReadableStream` — throwing on every route that SSR-mounts a
-Base UI root (`/workbench-complete`, `/workbench-complete-occt`,
+Base UI root (`/workbench-complete` — every `?kernel=` boot of it —
 `/drawings`). The fix is a vite `resolve.alias` pair
 (`apps/web/vite.config.ts`): the plain shim routes to `react` itself
 (React 19 exports the native hook) and the with-selector form —

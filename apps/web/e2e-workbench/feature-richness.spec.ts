@@ -125,7 +125,7 @@ test("draft: a saved circle extrudes with a 5° taper to the frustum", async ({
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   await enterSketchMode(page);
@@ -166,7 +166,7 @@ test("rib: a cross-section sketch unions into the rod and re-drives", async ({
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -211,7 +211,7 @@ test("scale: the rod scales by exactly 8 at factor 2 and re-drives to 27", async
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -243,7 +243,7 @@ test("thicken: the rod hollows into the exact closed shell and re-drives", async
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -279,7 +279,7 @@ test("thicken: the rod hollows into the exact closed shell and re-drives", async
 
 test("split: the z = 5 datum plane keeps half the rod", async ({ page }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 

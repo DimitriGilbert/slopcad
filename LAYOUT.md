@@ -19,19 +19,18 @@ There are nine `workbench*`/`drawings` routes. Only one of them is the
 product; the rest are fixtures that exist to pin kernel behaviour, and
 they are explicitly OUT of scope for the redesign.
 
-| Route                              | Page component                                | Status                          |
-| ---------------------------------- | --------------------------------------------- | ------------------------------- |
-| `/_auth/documents/$documentId`     | `cad-projects/ProjectWorkbenchPage.tsx`       | **THE PRODUCT** — persisted doc |
-| `/workbench-complete`              | `cad-workbench/CompleteWorkbenchPage.tsx`     | **THE PRODUCT** — bare/unsaved  |
-| `/workbench-complete-occt`         | same page, backend pinned                     | fixture                         |
-| `/workbench`                       | `cad-workbench/CadWorkbenchPage.tsx`          | legacy fixture (pinned DOM)     |
-| `/workbench-chain`                 | `cad-workbench/CadChainWorkbenchPage.tsx`     | legacy fixture                  |
-| `/workbench-analysis`              | `cad-workbench/analysis-workbench.tsx`        | fixture                         |
-| `/workbench-assembly`              | `cad-workbench/assembly-workbench.tsx`        | fixture                         |
-| `/workbench-assembly-motion`       | `cad-workbench/assembly-motion-workbench.tsx` | fixture                         |
-| `/workbench-assembly-interference` | `cad-workbench/interference-workbench.tsx`    | fixture                         |
-| `/workbench-sim`                   | `sim-workbench/SimWorkbenchPage.tsx`          | fixture                         |
-| `/drawings`                        | `cad-workbench/drawing-workbench.tsx`         | separate surface (2D drawing)   |
+| Route                              | Page component                                | Status                                                                                                                                                                                              |
+| ---------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/_auth/documents/$documentId`     | `cad-projects/ProjectWorkbenchPage.tsx`       | **THE PRODUCT** — persisted doc                                                                                                                                                                     |
+| `/workbench-complete`              | `cad-workbench/CompleteWorkbenchPage.tsx`     | **THE PRODUCT** — bare/unsaved; `?kernel=` picks the geometry kernel (the status-row selector / palette Kernel rows), carrying the retired `/workbench-complete-occt` route's pin as `?kernel=occt` |
+| `/workbench`                       | `cad-workbench/CadWorkbenchPage.tsx`          | legacy fixture (pinned DOM)                                                                                                                                                                         |
+| `/workbench-chain`                 | `cad-workbench/CadChainWorkbenchPage.tsx`     | legacy fixture                                                                                                                                                                                      |
+| `/workbench-analysis`              | `cad-workbench/analysis-workbench.tsx`        | fixture                                                                                                                                                                                             |
+| `/workbench-assembly`              | `cad-workbench/assembly-workbench.tsx`        | fixture                                                                                                                                                                                             |
+| `/workbench-assembly-motion`       | `cad-workbench/assembly-motion-workbench.tsx` | fixture                                                                                                                                                                                             |
+| `/workbench-assembly-interference` | `cad-workbench/interference-workbench.tsx`    | fixture                                                                                                                                                                                             |
+| `/workbench-sim`                   | `sim-workbench/SimWorkbenchPage.tsx`          | fixture                                                                                                                                                                                             |
+| `/drawings`                        | `cad-workbench/drawing-workbench.tsx`         | separate surface (2D drawing)                                                                                                                                                                       |
 
 Both product routes bottom out in the SAME composition:
 `apps/web/src/cad-workbench/complete-workbench.tsx` →

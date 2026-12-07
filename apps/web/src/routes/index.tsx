@@ -93,6 +93,7 @@ function HomeComponent() {
             <div className="mt-7 flex flex-wrap items-center gap-(--gap)">
               <Link
                 className="inline-flex h-8 items-center rounded-sm bg-primary px-3 text-ui font-medium text-primary-foreground transition-colors duration-(--dur-state) ease-(--ease-instrument) hover:bg-primary/85 focus-instrument"
+                search={{ kernel: "springrep" }}
                 to="/workbench-complete"
               >
                 Open the workbench

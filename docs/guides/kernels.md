@@ -7,8 +7,13 @@ booleans, transform, measurements, tessellation, dispose — behind opaque
 solid handles, and declares what it can actually do through
 `KernelCapabilities`. Five backends ship; the default is `springrep`, the
 exact B-rep kernel every workbench, fixture session, preview, perf probe,
-and standalone viewer boots unless a route pins another backend
-explicitly:
+and standalone viewer boots unless a host pins another backend
+explicitly. The complete workbench makes the pin a first-class control:
+ONE route (`/workbench-complete`), three kernels — the `?kernel=` search
+param seeds the boot, and the status row's selector and the command
+palette's Kernel rows switch it in place (each re-executes the SAME
+document on the new kernel; the retired `/workbench-complete-occt` route
+is now `?kernel=occt`):
 
 | Backend       | Package                         | Runtime                             | Role                                                                                                         |
 | ------------- | ------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -207,6 +212,27 @@ to `createManifoldRuntime({ locateFile: () => wasmUrl })` — the
 consumer fixture and the `/docs` page both do exactly this; the
 SpringRep worker entry pins its committed artifact the same `?url` way
 (see `@slopcad/cad-kernel-springrep`'s `springrep-worker.web`).
+
+## Switching the workbench's kernel
+
+The workbench's session backend is BOOT-TIME configuration: the engine
+boots one worker session per mount and the boot law is "remount the host
+to change it" (`apps/web/src/cad-workbench/engine/session-boot.ts`).
+`CompleteWorkbenchPage` turns that law into the product surface:
+
+- the `?kernel=` search param seeds the boot (validated to the three
+  bootable ids; `springrep` when absent or junk);
+- the status row's kernel selector
+  (`apps/web/src/cad-workbench/kernel-selector.tsx` — the reusable,
+  engine-free radiogroup) and the palette's `Kernel` rows switch it,
+  both through one writer that keys the workbench body on the backend id
+  (the remount) and `history.replaceState`s the new `?kernel=`;
+- the machine root publishes the boot as `data-kernel`, and the
+  OCCT-booted root keeps its own id (`workbench-complete-occt-root`) so
+  every locator keyed to the retired `/workbench-complete-occt` route
+  keeps answering;
+- a host may still pin the backend through the page's `backend` prop —
+  the prop wins over the URL and the selector is then absent.
 
 ## Testing equality
 

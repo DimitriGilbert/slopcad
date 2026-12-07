@@ -14,7 +14,7 @@ import { SKETCH_CANVAS } from "../src/cad-workbench/sketch-editor";
  *
  * Two routes, the sweep spec's discipline:
  *
- *  - `/workbench-complete-occt` — the helix-capable route: the REAL OCCT
+ *  - `/workbench-complete?kernel=occt` — the helix-capable route: the REAL OCCT
  *    kernel executes `solid.helixSweep` (and the thread composition:
  *    helixSweep + subtract) in the worker. The analytic anchors (derived
  *    in `helix-geometry.ts` and pinned in the OCCT unit suite):
@@ -133,7 +133,7 @@ test("helix: a saved meridian sketch sweeps to the derived screw volume", async 
   page,
 }) => {
   test.setTimeout(90_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // Sketch 1: the meridian rectangle — sketch (x, y) are the helix's
@@ -193,7 +193,7 @@ test("thread: an extruded M6 rod threads inside the derived containment band", a
   page,
 }) => {
   test.setTimeout(120_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // The rod: a ⌀6 circle (radius 3 at the origin) extruded 10 mm — the

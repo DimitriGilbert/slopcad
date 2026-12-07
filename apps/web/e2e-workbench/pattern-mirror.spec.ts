@@ -104,7 +104,7 @@ test("pattern: the editor arrays the rod with a skip and re-drives around it", a
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -151,7 +151,7 @@ test("path pattern: the rod repeats along a saved straight path", async ({
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -190,7 +190,7 @@ test("mirror: a datum plane merges the reflection and re-drives standalone", asy
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
