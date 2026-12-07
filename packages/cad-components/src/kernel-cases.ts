@@ -1,11 +1,11 @@
 /**
  * Test support (Phase 32): the kernel backend case list the component
- * suites run their semantic-geometry fixtures against — the two shipped
- * kernel backends that are devDependencies of this package (the Manifold
- * WASM engine and the JSCAD engine), each through the public
- * `GeometryKernel` contract. A component built through
- * `directComponentKernel` behaves identically against any conforming
- * kernel; these two are the shipped proof.
+ * suites run their semantic-geometry fixtures against — the shipped
+ * kernel backends that are devDependencies of this package (the SpringRep
+ * exact B-rep engine — the default kernel, the Manifold WASM engine, and
+ * the JSCAD engine), each through the public `GeometryKernel` contract. A
+ * component built through `directComponentKernel` behaves identically
+ * against any conforming kernel; these three are the shipped proof.
  *
  * Not exported from the package index: this module exists for the
  * colocated suites (the `src` test files) and imports devDependencies.
@@ -13,6 +13,7 @@
 
 import { createJscadKernel } from "@slopcad/cad-jscad";
 import { createManifoldKernel } from "@slopcad/cad-kernel-manifold";
+import { createSpringrepKernel } from "@slopcad/cad-kernel-springrep";
 import type { GeometryKernel, KernelSolid } from "@slopcad/cad-kernel";
 import type {
   ComponentKernel,
@@ -42,6 +43,10 @@ export function unwrapComponentResult<T>(
 
 /** The kernel case list: every shipped backend the components run on. */
 export const COMPONENT_KERNEL_CASES: readonly ComponentKernelCase[] = [
+  {
+    name: "springrep",
+    create: () => createSpringrepKernel(),
+  },
   {
     name: "manifold",
     create: () => createManifoldKernel(),

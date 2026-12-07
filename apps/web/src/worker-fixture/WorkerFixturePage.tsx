@@ -1,10 +1,10 @@
 /**
- * The Phase 10 browser fixture: the real Manifold kernel executing in a
- * real module Web Worker, wired exactly per the documented pattern — the
- * package's `manifold-worker.web` entry hosted through the bundler's
- * module-worker syntax (via `./manifold-worker-entry`), booted through
- * the crash-settling `bootWorkerChannel`, and every parameter change
- * dispatched through `createStaleResultCoordinator`
+ * The Phase 10 browser fixture: the real default kernel (SpringRep)
+ * executing in a real module Web Worker, wired exactly per the documented
+ * pattern — the package's `springrep-worker.web` entry hosted through the
+ * bundler's module-worker syntax (via `./springrep-worker-entry`), booted
+ * through the crash-settling `bootWorkerChannel`, and every parameter
+ * change dispatched through `createStaleResultCoordinator`
  * so rapid updates leave exactly the newest revision's result visible.
  *
  * This is the production path, not the spike island: no geometry is
@@ -55,7 +55,7 @@ function setText(id: string, text: string): void {
 /**
  * Boots the fixture's worker session. Client-only by construction (called
  * from an effect): `Worker` exists in the browser, and the worker entry
- * hosts the real Manifold kernel off-thread. `onTerminal` fires exactly
+ * hosts the real SpringRep kernel off-thread. `onTerminal` fires exactly
  * once, when the channel settles terminally (a thread crash — this fixture
  * has no deliberate dispose control), so the page can stop dispatching
  * into the dead channel.
@@ -68,7 +68,7 @@ function bootWorkerFixtureSession(
   // in-flight requests (worker/transport-closed) instead of hanging, and
   // the crash lands on the same error surface as computation failures.
   const boot = bootWorkerChannel(
-    new Worker(new URL("./manifold-worker-entry.ts", import.meta.url), {
+    new Worker(new URL("./springrep-worker-entry.ts", import.meta.url), {
       type: "module",
     }),
     (failure) => {
@@ -215,7 +215,7 @@ export function WorkerFixturePage() {
       <div>
         <h1 className="text-lg font-semibold">Phase 10 Worker Fixture</h1>
         <p className="text-muted-foreground text-sm">
-          Real Manifold kernel in a real Web Worker: plate → bore → subtract →
+          Real SpringRep kernel in a real Web Worker: plate → bore → subtract →
           measure, through the worker protocol. Every value below is computed
           off-thread or counted by the stale-result coordinator.
         </p>

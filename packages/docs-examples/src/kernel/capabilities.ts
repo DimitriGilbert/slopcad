@@ -1,6 +1,6 @@
 /**
  * The `kernels` guide's capability matrix data source
- * (docs/guides/kernels.md): reads the four kernels' declared capability
+ * (docs/guides/kernels.md): reads the five kernels' declared capability
  * flags from their public constants and pairs them with one probed
  * behavior — Manifold's `sweep` decline — so the table the guide prints
  * is generated from the same constants the kernels report at runtime.
@@ -11,6 +11,7 @@ import { FAKE_KERNEL_CAPABILITIES } from "@slopcad/cad-kernel";
 import { JSCAD_KERNEL_CAPABILITIES } from "@slopcad/cad-jscad";
 import { MANIFOLD_KERNEL_CAPABILITIES } from "@slopcad/cad-kernel-manifold";
 import { OCCT_KERNEL_CAPABILITIES } from "@slopcad/cad-kernel-occt";
+import { SPRINGREP_KERNEL_CAPABILITIES } from "@slopcad/cad-kernel-springrep";
 
 /** One row of the kernel capability matrix. */
 export interface KernelCapabilityRow {
@@ -19,12 +20,13 @@ export interface KernelCapabilityRow {
 }
 
 /**
- * The four kernels' declared capabilities, in `KERNEL_BACKEND_IDS` order
- * (`manifold`, `opencascade`, `jscad`, `fake`).
+ * The five kernels' declared capabilities, in `KERNEL_BACKEND_IDS` order
+ * (`manifold`, `opencascade`, `springrep`, `jscad`, `fake`).
  */
 export const KERNEL_CAPABILITY_ROWS: readonly KernelCapabilityRow[] = [
   { backendId: "manifold", capabilities: MANIFOLD_KERNEL_CAPABILITIES },
   { backendId: "opencascade", capabilities: OCCT_KERNEL_CAPABILITIES },
+  { backendId: "springrep", capabilities: SPRINGREP_KERNEL_CAPABILITIES },
   { backendId: "jscad", capabilities: JSCAD_KERNEL_CAPABILITIES },
   { backendId: "fake", capabilities: FAKE_KERNEL_CAPABILITIES },
 ] as const;

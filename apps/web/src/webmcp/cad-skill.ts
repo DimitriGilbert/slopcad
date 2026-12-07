@@ -159,9 +159,11 @@ ${featureVocabularyMarkdown()}
 
 Ops chain: a fillet's target may be a chamfer's feature, which targets a
 box — each op's output body is the next op's target. Edge/face ops need
-the OCCT kernel (the workbench default); a kernel without the capability
-refuses structurally. \`deleteFace\` is declined by EVERY current kernel
-(OCCT included) — the op always renders its target in its place.
+a persistent-topology kernel — the workbench default (SpringRep, the
+exact B-rep kernel) carries it, and OCCT stays explicitly selectable;
+a kernel without the capability refuses structurally. \`deleteFace\` is
+declined by EVERY current kernel (SpringRep and OCCT included) — the op
+always renders its target in its place.
 
 ## Selection addressing — persistent edge/face references
 
@@ -189,7 +191,8 @@ mint it from the inventory:
    It is \`null\` only for a body the scene computed no solid for (hidden
    and unconsumed, not yet settled, its own scene refused, a sheet) or
    when the kernel reports no topology at all (Manifold: EVERY body is
-   \`null\` — do not poll; edge/face selection needs OCCT).
+   \`null\` — do not poll; edge/face selection needs a persistent-topology
+   kernel such as the default SpringRep or OCCT).
 3. Store it: \`{"formatVersion": 1, "type": "reference.create", "id":
    <referenceId>, "name": "edge0", "reference": <reference>}\`.
 4. Consume it in the same batch:
@@ -204,8 +207,10 @@ mint it from the inventory:
 
 ### The guarantee (what survives, what does not)
 
-The stored payload is NAME-based (OCCT's \`occt-name/1\` identity, not
-an ordinal): it re-resolves by name on every rebuild, so it SURVIVES
+The stored payload is NAME-based (the kernel's construction-name
+identity — \`springrep-name/1\` on the default SpringRep kernel,
+\`occt-name/1\` on OCCT — not an ordinal): it re-resolves by name on
+every rebuild, so it SURVIVES
 rebuilds and dimension edits — change the box's width parameter and the
 fillet stays on the same edge. What it does NOT do is guess: a reference
 into an entity that was DELETED, SPLIT into an ambiguous set, or produced
@@ -287,7 +292,7 @@ parameters to hide or undo; the batch alone defines the model.
 - Embedding handle/other-end geometry into a wall: kernel-verified weld
   needs only ANY overlap; check interior clearance so nothing breaches
   the cavity (intersect the tool solid with the cavity — target 0 mm³).
-- Circular-pattern features require a rotation transform the Manifold
-  kernel supports — but a parameter cannot drive pattern COUNT: emit one
-  literal feature per copy instead.
+- Circular-pattern features require a rotation transform the default
+  SpringRep kernel supports (Manifold too) — but a parameter cannot
+  drive pattern COUNT: emit one literal feature per copy instead.
 `;

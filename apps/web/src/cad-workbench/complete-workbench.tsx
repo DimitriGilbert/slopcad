@@ -19,14 +19,18 @@
  * dialog primitives; every interaction rides the public hooks and the
  * command vocabulary exactly as the Phase 15 page's do.
  *
- * ## The command menu (the keyboard surface)
+ * ## The carved cockpit leaves
  *
- * The default menu lists every command the composition can honestly run —
- * tool arming through the store's `arm` op, undo/redo through the history
- * hook, selection clear through the selection hook, the sketch/hole
- * bridges, rollback clearing, and the import/export dialogs — each run
- * closing the palette first. Ctrl/Cmd+K opens it (the menu component's
- * own hotkey); the row trigger names that binding.
+ * The composition wires; its heavyweight pieces live beside it as pure
+ * leaves and element factories: the command catalog
+ * (`./command-catalog` — the KernelSelector plug seam), the feature
+ * dialog host and its submission dispatch (`./feature-dialog-host`), the
+ * HUD corners (`./hud-corners`), the sketch-hint card
+ * (`./zones/sketch-hint-card`), and the two state hooks
+ * (`./hooks/use-view-session`, `./hooks/use-topology-pick-dialog`).
+ * Element factories are called during THIS render (the
+ * `zones/rail-slot-defaults` pattern), so hook order and per-render
+ * identity at every call site are exactly what the inline bindings had.
  *
  * ## The import preview (honest imported geometry)
  *
@@ -48,71 +52,51 @@
  * and the import surface (`data-import-source`, `data-import-triangles`,
  * `data-import-volume`, `data-import-detail`, `data-import-error`,
  * `data-cad-imported-volume`, `data-imported-frames`,
- * `data-viewport-showing`).
+ * `data-viewport-showing`) — all declared on the ROOT DIV below, which
+ * owns them; they never move with the carved leaves.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PointerEvent, ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import {
   serializeSelectionReference,
   selectionReferenceKey,
   MEASURE_TOOL_ID,
-  ROTATE_TOOL_ID,
   SELECT_TOOL_ID,
 } from "@slopcad/cad-react";
 import {
-  createBodyId,
   createConfigurationId,
   formatBoundsExtents,
-  parseDatumPayload,
   withBodyAppearances,
 } from "@slopcad/cad-core";
 import { lightRigById } from "@slopcad/cad-r3f";
-import { Command, PencilLine, X } from "lucide-react";
+import { Command } from "lucide-react";
 import {
   CadCommandMenu,
   type CadCommandDescriptor,
 } from "@slopcad/ui/components/cad/cad-command-menu";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@slopcad/ui/components/dialog";
-import {
   CadExportDialog,
   CadImportDialog,
-  type CadExportEntry,
-  type CadExportFormatOption,
-  type CadImportFormatOption,
-  type CadImportHeldEntry,
   type CadImportOutcome,
 } from "@slopcad/ui/components/cad/cad-io-dialog";
-import { CadStatusBar } from "@slopcad/ui/components/cad/cad-status-bar";
 import { CadToolbar } from "@slopcad/ui/components/cad/cad-toolbar";
 import { CadViewport } from "@slopcad/ui/components/cad/cad-viewport";
-import {
-  KeyCap,
-  ToolButton,
-  ToolGroup,
-} from "@slopcad/ui/components/cockpit/tool-button";
+import { ToolButton } from "@slopcad/ui/components/cockpit/tool-button";
 import { ToolOptionsBar } from "@slopcad/ui/components/cockpit/tool-options-bar";
-import type { RenderCamera, RenderProjection } from "@slopcad/cad-core";
-import type { FixtureSessionBackendId } from "../render-fixture/session-backend";
-import type { CurveAuthoring } from "./curves";
-import type { LoftSectionChoice } from "./loft";
+import type { RenderCamera } from "@slopcad/cad-core";
 import { clippingPlanesOf } from "@slopcad/cad-r3f";
 import type { AgentToolsSurface } from "@slopcad/ui/agent/tools";
 import {
   createAgentChatSessionSlot,
   useAgentChatSession,
 } from "@slopcad/ui/agent/chat/session-slot";
-import type { WorkbenchModelRailDatum } from "./zones/workbench-model-rail";
+import type { HoleFormValues } from "./feature-forms";
+import type { FeatureFormOutcome } from "./engine/engine-types";
 
 import { useWorkbenchWebMcpTools } from "../webmcp/workbench-tools";
 import { executeWebMcpTool } from "../webmcp/registry";
 import { completionJson } from "../render-fixture/fixture-session";
-import { createAgentChatCommands } from "../agent/chat/chat-commands";
 import { useAgentChatView } from "../agent/chat/view-state";
 import { useWorkbenchRailState } from "./rail-state";
 import {
@@ -132,85 +116,7 @@ import {
   type WorkbenchStripAvailability,
   type WorkbenchStripIo,
 } from "./zones/workbench-tool-strip";
-import {
-  CAD_FEATURE_FORM_LABELS,
-  CURVE_FORM_LABELS,
-  CurveFeatureForm,
-  DATUM_FORM_LABELS,
-  DatumFeatureForm,
-  DraftFeatureForm,
-  HelixFeatureForm,
-  HoleFeatureForm,
-  MirrorFeatureForm,
-  PatternFeatureForm,
-  PatternPathFeatureForm,
-  RibFeatureForm,
-  ScaleFeatureForm,
-  SplitFeatureForm,
-  BooleanFeatureForm,
-  MoveBodyFeatureForm,
-  PrimitiveFeatureForm,
-  primitiveFormTitle,
-  topologyCutFormTitle,
-  faceOpFormTitle,
-  type CadTopologyPickSelection,
-  type CadTopologyPickTargetOption,
-  DuplicateFeatureForm,
-  BodyRenameForm,
-  type CadFeatureBodyOption,
-  ThreadFeatureForm,
-  ThickenFeatureForm,
-  CreateSheetForm,
-  KnitSurfaceForm,
-  OffsetSurfaceForm,
-  LoftFeatureForm,
-  ThickenSurfaceForm,
-  TrimSurfaceForm,
-  SweepFeatureForm,
-  type CadFeatureSketchOption,
-  type HoleFormValues,
-} from "./feature-forms";
 import { duplicateSourceOptions } from "./duplicate";
-import {
-  isPrimitiveKind,
-  PRIMITIVE_KINDS,
-  type PrimitiveKind,
-  type PrimitiveSubmission,
-} from "./primitive";
-import {
-  isTopologyCutKind,
-  nearestTopologyAnchor,
-  nextTopologyPicks,
-  TOPOLOGY_CUT_KINDS,
-  topologyPickOptionsOf,
-  topologyTargetAnchorsOf,
-  type TopologyCutKind,
-  type TopologyCutSubmission,
-  type TopologyPicks,
-  type TopologyPickVerb,
-} from "./topology-pick";
-import {
-  CadTopologyPickOverlay,
-  CadTopologyPickPanel,
-} from "./topology-pick-panel";
-import {
-  FACE_OP_KINDS,
-  isFaceOpKind,
-  type FaceOpKind,
-  type FaceOpSubmission,
-} from "./face-op-pick";
-import { CadCurveOverlay } from "./curve-overlay";
-import { CadDatumOverlay } from "./datum-overlay";
-import { CadHolePreviewGhost } from "./hole-ghost";
-import {
-  createViewportViewSession,
-  sessionWithConvention,
-  sessionWithDisplayMode,
-  sessionWithLightRig,
-  sessionWithRenderQuality,
-  sessionWithUserCamera,
-  type ViewportViewSession,
-} from "./viewport-view";
 import {
   captureViewportPng,
   downloadBlob,
@@ -222,219 +128,60 @@ import {
 import { CadViewportViewTools } from "./viewport-view-tools";
 import { WorkbenchMeasurementSection } from "./measurement-section";
 import { honestSceneFallback } from "./scene-fallback";
-import { sceneOperandOfBody } from "./extrude";
 import { SketchMode } from "./SketchMode";
-import { useWorkbenchEngine, type WorkbenchEngine } from "./workbench-engine";
-
-/** The viewport fills its workspace region at every width (the camera
- * rig re-applies the spec's aspect on resize; the scene stays dpr 1). */
-const VIEWPORT_CLASS = "h-full w-full";
-
-/** The imported-mesh preview the composition renders in the viewport. */
-export interface CadImportPreview {
-  /** The format the mesh arrived through — the honest provenance. */
-  readonly source: string;
-  /** Provenance detail as stable JSON (flavor, unit, solids). */
-  readonly detailJson: string;
-  /** The validated, renderable imported projection. */
-  readonly projection: RenderProjection;
-  /** The imported soup's 3dp volume text (the settle stamp value). */
-  readonly volumeText: string;
-  /** The imported soup's triangle count. */
-  readonly triangles: number;
-}
-
-/** The IO surface the host wires: formats, held bytes, and outcomes. */
-export interface CadWorkbenchIo {
-  /** The exportable formats (display order). */
-  readonly exportFormats: readonly CadExportFormatOption[];
-  /** The held exports (byte counts, details, download affordances). */
-  readonly exportEntries: readonly CadExportEntry[];
-  /** The format currently exporting, or `null`. */
-  readonly exportPendingFormatId: string | null;
-  /** The export error text ("" when none). */
-  readonly exportError: string;
-  /** Runs one export. */
-  readonly onExport: (formatId: string) => void;
-  /** The importable formats (display order). */
-  readonly importFormats: readonly CadImportFormatOption[];
-  /** Hands selected files to the host's import adapters. */
-  readonly onImportFiles: (files: readonly File[]) => void;
-  /** The held exports offered for a round-trip import. */
-  readonly importHeld: readonly CadImportHeldEntry[];
-  /** Whether an import is running. */
-  readonly importPending: boolean;
-  /** The import error text ("" when none). */
-  readonly importError: string;
-  /** The latest import's structured outcome, or `null`. */
-  readonly importOutcome: CadImportOutcome | null;
-  /** The active imported-mesh preview, or `null`. */
-  readonly preview: CadImportPreview | null;
-  /** Clears the preview (the viewport returns to the document). */
-  readonly onClearPreview: () => void;
-}
-
-/** What every slot replacement receives: the public state, nothing else. */
-export interface CadWorkbenchSlotContext {
-  /** The shared workbench engine (public hooks, loop, actions, readouts). */
-  readonly engine: WorkbenchEngine;
-  /** The host-wired IO surface. */
-  readonly io: CadWorkbenchIo;
-}
-
-/** A slot: returning a node replaces that surface's default piece. */
-export type CadWorkbenchSlot = (context: CadWorkbenchSlotContext) => ReactNode;
-
-/** The replaceable surfaces of the complete workbench. */
-export interface CadWorkbenchSlots {
-  /**
-   * The host's one page-level row ABOVE the command row — the project
-   * persistence bar of the document route (the WorkbenchLayout `bar`
-   * slot's contract, carried over): one honest row of document-level
-   * chrome, wrapped by the composition in the same hairline band the
-   * old layout used. Absent on the bare route, whose DOM stays
-   * unchanged.
-   */
-  readonly bar?: CadWorkbenchSlot;
-  /** The TOP zone's tool cluster (the strip's first group). */
-  readonly toolbar?: CadWorkbenchSlot;
-  /** The feature band's history timeline (full width, below the workspace). */
-  readonly historyTimeline?: CadWorkbenchSlot;
-  /** The command menu (trigger + palette; the palette is portal-mounted). */
-  readonly commandMenu?: CadWorkbenchSlot;
-  /** The workspace's dominant viewport (fixed 800x520 box). */
-  readonly viewport?: CadWorkbenchSlot;
-  /** The left dock's model tree. */
-  readonly modelTree?: CadWorkbenchSlot;
-  /** The right dock's property panel. */
-  readonly propertyPanel?: CadWorkbenchSlot;
-  /** The right dock's parameter panel. */
-  readonly parameterPanel?: CadWorkbenchSlot;
-  /** The Phase 57 configuration surface (switcher, table, create, CSV). */
-  readonly configurationPanel?: CadWorkbenchSlot;
-  /**
-   * The status band's content. The BAND (`WorkbenchStatusBand`) owns the
-   * zone's top rule, surface and the settle lamp, so a node supplied here
-   * renders transparent and borderless inside it — a slot that draws its
-   * own band chrome doubles the frame's bottom rule.
-   */
-  readonly statusBar?: CadWorkbenchSlot;
-  /** The import/export dialogs (portal-mounted). */
-  readonly ioDialogs?: CadWorkbenchSlot;
-}
+import { useWorkbenchEngine } from "./workbench-engine";
+import { CompleteWorkbenchStatusBar } from "./complete-status-bar";
+import {
+  VIEWPORT_CLASS,
+  type CadWorkbenchIo,
+  type CadWorkbenchSlotContext,
+  type CompleteCadWorkbenchProps,
+} from "./complete-workbench-types";
+import {
+  SKETCH_HINT_STORAGE_KEY,
+  sketchHintStoredDismissal,
+} from "./sketch-hint";
+import {
+  canAuthorSketchFeaturesOf,
+  datumAxisOptionsOf,
+  datumPlaneOptionsOf,
+  featureProducedBodiesOf,
+  hasExtrudeBaseOf,
+  parameterNameOptionsOf,
+  railDatumsOf,
+  sheetOptionsOf,
+  sketchOptionsOf,
+} from "./document-pools";
+import { useViewSession } from "./hooks/use-view-session";
+import { useTopologyPickDialog } from "./hooks/use-topology-pick-dialog";
+import { buildWorkbenchCommands } from "./command-catalog";
+import {
+  hudProjected as buildHudProjected,
+  hudTopLeft as buildHudTopLeft,
+  hudTopRight as buildHudTopRight,
+} from "./hud-corners";
+import { sketchHintCard } from "./zones/sketch-hint-card";
+import {
+  BodyRenameDialogHost,
+  FeatureDialogHost,
+  runFeatureDialogSubmission,
+  type FeatureDialogKind,
+} from "./feature-dialog-host";
 
 /**
- * The composition's default status strip: the settled scene's live
- * readouts (status, volume, tool, selection, commands, error) on the
- * machine's fixed surface ids. Exported so a host page supplying a
- * `statusBar` slot can KEEP this strip verbatim — one source of truth
- * for the ids the session writer targets — while laying its own content
- * beside it (the share bar rides the status row; the bare route grows no
- * layout row of its own and its pinned canvas geometry stays put).
+ * The composition's leaf types, default status strip, and hint storage
+ * now live beside it as pure leaves — re-exported here so the importing
+ * pages keep their exact surface:
  */
-export function CompleteWorkbenchStatusBar({
-  className,
-}: {
-  /** Merged onto the strip (a host row lays it out beside its own content). */
-  readonly className?: string;
-}): ReactElement {
-  return (
-    <CadStatusBar
-      className={className}
-      // The DRO band owns the live facts (the armed tool, the selection
-      // count); the strip keeps the command count and the session spans —
-      // each fact prints exactly once on the frame's bottom edge.
-      fields={["commands"]}
-      surfaceIds={{
-        statusId: "workbench-complete-status",
-        volumeId: "workbench-complete-volume",
-        errorId: "workbench-complete-error",
-      }}
-    />
-  );
-}
-
-/** Props of {@link CompleteCadWorkbench}. */
-export interface CompleteCadWorkbenchProps {
-  /**
-   * The worker backend the engine's session boots. The default `"manifold"`
-   * is the boot state every established baseline pins; `"occt"` serves the
-   * sweep-capable composition (Phase 38 — sweep and loft are honest
-   * declines on Manifold). Boot-time configuration: remount to change it.
-   */
-  readonly backend?: FixtureSessionBackendId;
-  /** Surface replacements, per named slot (see the composition contract). */
-  readonly slots?: CadWorkbenchSlots;
-  /**
-   * The host-wired IO surface — either the object itself or a builder
-   * receiving the engine (the export path reads the SETTLED scene through
-   * that public surface). WITHOUT it the File commands and the dialogs
-   * are structurally absent — the workbench never pretends to exchange
-   * files it has no adapters for.
-   */
-  readonly io?: CadWorkbenchIo | ((engine: WorkbenchEngine) => CadWorkbenchIo);
-  /** The root element id (the machine surface's anchor). */
-  readonly rootId?: string;
-}
-
-/**
- * The primitive verbs' search keywords: the kind's own name plus the
- * synonyms an author types for it (`cube`, `ball`, `rod`, …) and the
- * shared "primitive solid" vocabulary, so a blank-bench author finds the
- * sketch-free path from the command menu.
- */
-const PRIMITIVE_COMMAND_KEYWORDS: Readonly<Record<PrimitiveKind, string>> = {
-  box: "box cube cuboid block rectangular primitive solid create add",
-  sphere: "sphere ball round primitive solid create add",
-  cylinder: "cylinder rod tube round primitive solid create add",
-  cone: "cone taper frustum point primitive solid create add",
-};
-
-/**
- * The topology-cut verbs' search keywords: the kind's name plus the
- * synonyms an author types for it (`round`, `bevel`, `hollow`, …).
- */
-const TOPOLOGY_CUT_COMMAND_KEYWORDS: Readonly<Record<TopologyCutKind, string>> =
-  {
-    fillet: "fillet round radius blend edge edges pick solid modify",
-    chamfer: "chamfer bevel edge edges distance pick solid modify",
-    shell: "shell hollow open face faces wall thickness pick solid modify",
-  };
-
-/**
- * The face-op verbs' search keywords: the kind's name plus the synonyms
- * an author types for it (`push`, `pull`, `remove`, `flatten`, …).
- */
-const FACE_OP_COMMAND_KEYWORDS: Readonly<Record<FaceOpKind, string>> = {
-  moveFace: "move face push pull offset axis distance pick solid modify direct",
-  deleteFace: "delete face remove heal pick solid modify direct",
-  replaceFace: "replace face datum plane flatten trim pick solid modify direct",
-};
-
-/**
- * The face-op verbs' command-menu ids: kebab-case, the menu's multi-word
- * id convention (`move-body`, `pattern-path`, `sketch-on-face`).
- */
-const FACE_OP_COMMAND_IDS: Readonly<Record<FaceOpKind, string>> = {
-  moveFace: "move-face",
-  deleteFace: "delete-face",
-  replaceFace: "replace-face",
-};
-
-/**
- * The first-run sketch hint's persistence: dismissed once per browser
- * (entering sketch mode counts as dismissed — the discovery worked).
- */
-const SKETCH_HINT_STORAGE_KEY = "slopcad.sketch-hint.dismissed";
-
-/** Reads the hint's persisted dismissal, tolerating stripped storage. */
-function sketchHintStoredDismissal(): boolean {
-  try {
-    return window.localStorage.getItem(SKETCH_HINT_STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
+export type {
+  CadImportPreview,
+  CadWorkbenchIo,
+  CadWorkbenchSlot,
+  CadWorkbenchSlotContext,
+  CadWorkbenchSlots,
+  CompleteCadWorkbenchProps,
+} from "./complete-workbench-types";
+export { CompleteWorkbenchStatusBar } from "./complete-status-bar";
 
 /**
  * The complete CAD workbench: all eight plan surfaces composed over the
@@ -444,6 +191,7 @@ function sketchHintStoredDismissal(): boolean {
 export function CompleteCadWorkbench({
   backend,
   io,
+  onBackendChange,
   rootId = "workbench-complete-root",
   slots = {},
 }: CompleteCadWorkbenchProps): ReactElement {
@@ -478,40 +226,14 @@ export function CompleteCadWorkbench({
     handleHole,
     handleRevolve,
     handleSaveSketch,
-    handleSweep,
-    handleLoft,
-    handleCreateSheet,
-    handleTrimSurface,
-    handleThickenSurface,
-    handleKnitSurface,
-    handleOffsetSurface,
-    handleHelix,
-    handleThread,
-    handleDraft,
-    handleRib,
-    handleScale,
-    handleThicken,
-    handleSplit,
-    handleBoolean,
-    handleMoveBody,
-    handlePrimitive,
-    handleTopologyCut,
-    handleFaceOp,
-    handleDuplicate,
     handleBodyAppearance,
     handleBodyRename,
     handleBodyVisibility,
     handleBodyIsolate,
-    handleStructuredHole,
-    handlePattern,
-    handlePatternPath,
-    handleMirror,
     handleSketchOnFace,
     sketchBootWorkplane,
     datumsJson,
-    handleCreateDatum,
     curvesJson,
-    handleCreateCurve,
   } = engine;
 
   // Dialog + palette state: composition-owned UI state (replaced entirely
@@ -530,62 +252,13 @@ export function CompleteCadWorkbench({
   // The Phase 38 feature dialog: the sweep/loft create forms. One dialog,
   // kind-switched; the last submission's structured refusal rides here (the
   // parameter panel's apply-failure precedent) and clears on the next open.
-  const [featureDialog, setFeatureDialog] = useState<
-    | "surface-create"
-    | "surface-trim"
-    | "surface-thicken"
-    | "surface-knit"
-    | "surface-offset"
-    | "sweep"
-    | "loft"
-    | "helix"
-    | "thread"
-    | "draft"
-    | "rib"
-    | "scale"
-    | "thicken"
-    | "split"
-    | "hole"
-    | "pattern"
-    | "patternPath"
-    | "mirror"
-    | "datum"
-    | "curve"
-    | "boolean"
-    | "moveBody"
-    | "duplicate"
-    | PrimitiveKind
-    | TopologyCutKind
-    | FaceOpKind
-    | null
-  >(null);
-  // The pick dialogs' surface (fillet/chamfer/shell and the face ops): the
-  // computed bodies whose VISIBLE solid the kernel can name (persistent
-  // topology), each with its on-demand snapshot — `null` while the query
-  // is in flight.
-  const [topologyPickTargets, setTopologyPickTargets] = useState<
-    readonly CadTopologyPickTargetOption[] | null
-  >(null);
-  // The failure text of a topology query that rejected (the worker died,
-  // or the kernel threw) — a terminal state, so the dialog never hangs on
-  // loading; `null` while no query has failed.
-  const [topologyPickQueryError, setTopologyPickQueryError] = useState<
-    string | null
-  >(null);
-  // The viewport picks of the open topology verb: ONE target body and the
-  // snapshot ordinals clicked on it (the chain's anchor gesture) — reset
-  // whenever the offered snapshots are re-read, so a pick always
-  // addresses the snapshot it was clicked on.
-  const [topologyPicks, setTopologyPicks] = useState<TopologyPicks | null>(
+  const [featureDialog, setFeatureDialog] = useState<FeatureDialogKind | null>(
     null,
   );
   // The Phase 44 body rename dialog: which body's rename form is open.
   const [renameBodyId, setRenameBodyId] = useState<string | null>(null);
-  const [featureOutcome, setFeatureOutcome] = useState<
-    | { readonly ok: true }
-    | { readonly ok: false; readonly code: string; readonly message: string }
-    | null
-  >(null);
+  const [featureOutcome, setFeatureOutcome] =
+    useState<FeatureFormOutcome | null>(null);
   // The hole dialog's LIVE values (the preview ghost's input): written by
   // the form's own change hook, cleared when the dialog closes.
   const [holeDialogValues, setHoleDialogValues] =
@@ -617,41 +290,20 @@ export function CompleteCadWorkbench({
   // The last import outcome the auto-close has seen (identity-tracked: the
   // builder-built io surface re-mints the outcome object every render).
   const seenOutcomeRef = useRef<CadImportOutcome | null>(null);
-  // The Phase 45 viewport view session: the user-camera overlay, display
-  // mode, and angle convention — session state only, never serialized
+  // The Phase 45 viewport view session (./hooks/use-view-session): the
+  // user-camera overlay, display mode, and angle convention — session
+  // state only, never serialized
   // (ADR: docs/architecture/adr-user-camera-overlay.md). Every writer is
   // a user action: the strip's commands and the gesture commits that
   // arrive through the viewport's onUserCamera.
-  const [viewSession, setViewSession] = useState<ViewportViewSession>(
-    createViewportViewSession,
-  );
-  const handleViewUserCamera = useCallback(
-    (camera: ViewportViewSession["userCamera"]) => {
-      setViewSession((session) => sessionWithUserCamera(session, camera));
-    },
-    [],
-  );
-  const handleViewDisplayMode = useCallback(
-    (displayMode: ViewportViewSession["displayMode"]) => {
-      setViewSession((session) => sessionWithDisplayMode(session, displayMode));
-    },
-    [],
-  );
-  const handleViewConvention = useCallback(
-    (convention: ViewportViewSession["convention"]) => {
-      setViewSession((session) => sessionWithConvention(session, convention));
-    },
-    [],
-  );
-  const handleViewLightRig = useCallback((rigId: string) => {
-    setViewSession((session) => sessionWithLightRig(session, rigId));
-  }, []);
-  const handleViewRenderQuality = useCallback(
-    (quality: ViewportViewSession["renderQuality"]) => {
-      setViewSession((session) => sessionWithRenderQuality(session, quality));
-    },
-    [],
-  );
+  const {
+    session: viewSession,
+    handleUserCamera: handleViewUserCamera,
+    handleDisplayMode: handleViewDisplayMode,
+    handleConvention: handleViewConvention,
+    handleLightRig: handleViewLightRig,
+    handleRenderQuality: handleViewRenderQuality,
+  } = useViewSession();
   const ioSurface: CadWorkbenchIo = useMemo(
     () =>
       io === undefined
@@ -830,188 +482,44 @@ export function CompleteCadWorkbench({
   const activeScene = engine.activeScene;
   const workbenchDocument = engine.documentApi.document;
 
-  // The sketch pool the sweep/loft forms pick from: every document sketch
-  // record, name verbatim. The create verbs stay disabled until the pool
-  // holds at least two sketches (sweep needs profile + path; a loft needs
-  // two sections minimum).
-  const sketchOptions: readonly CadFeatureSketchOption[] =
-    workbenchDocument.sketches.map((sketch) => ({
-      id: sketch.id,
-      name: sketch.name,
-    }));
-  const canAuthorSketchFeatures = sketchOptions.length >= 2;
-  // A thread needs a target solid: the document's last extrude (the hole
-  // verb's enablement precedent).
-  const hasExtrudeBase = workbenchDocument.features.some(
-    (entry) => entry.kind === "extrude",
-  );
-  // The datum-axis pool the helix form picks from: axis-kind records only.
-  const datumAxisOptions = workbenchDocument.datums.flatMap((datum) => {
-    const payload = parseDatumPayload(datum.datum);
-    return payload.ok && payload.value.datumType === "axis"
-      ? [{ id: datum.id, name: datum.name }]
-      : [];
-  });
-  // The datum-PLANE pool the split form picks from: plane-kind records only.
-  const datumPlaneOptions = workbenchDocument.datums.flatMap((datum) => {
-    const payload = parseDatumPayload(datum.datum);
-    return payload.ok && payload.value.datumType === "plane"
-      ? [{ id: datum.id, name: datum.name }]
-      : [];
-  });
-  // The LEFT rail's Datums section: every datum record, named verbatim,
-  // with its parsed kind beside it. Unlike the pools above this one is
-  // not filtered to a type — the rail lists the document's datum
-  // geometry, and an unreadable payload says so rather than vanishing.
-  const railDatums: readonly WorkbenchModelRailDatum[] =
-    workbenchDocument.datums.map((datum) => {
-      const payload = parseDatumPayload(datum.datum);
-      return {
-        id: datum.id,
-        kind: payload.ok ? payload.value.datumType : null,
-        name: datum.name,
-      };
-    });
-  // The sheet-body pool the surface forms pick from (Phase 49): the
-  // document's SHEET bodies, name verbatim.
-  const sheetOptions: readonly {
-    readonly id: string;
-    readonly name: string;
-  }[] = workbenchDocument.bodies
-    .filter((body) => body.kind === "sheet")
-    .map((body) => ({ id: body.id, name: body.name }));
-  // The live parameter names the feature dialogs' `$`-token autocomplete
-  // offers (Phase 21): every document parameter, name verbatim — a
-  // submitted `$name` resolves against THIS list, so the suggestions can
-  // never promise a reference the document cannot resolve.
-  const parameterNameOptions: readonly string[] =
-    workbenchDocument.parameters.parameters.map((parameter) => parameter.name);
-  // The body pool the boolean form picks from (Phase 44): the bodies whose
-  // producer carries a computable scene (`sceneOperandOfBody` — a plain
-  // extrusion's output, or a composition's: pad, hole, boolean, moved
-  // body, whose computed solid the document pass hands the boolean scene).
-  // Any other producer — the seeded document's translate and rotate
-  // bodies, sheets — declines the operand and the scene would silently
-  // keep the prior render, so it stays out of the pool, name verbatim —
-  // the sketch pool's discipline.
-  const featureProducedBodies: readonly CadFeatureBodyOption[] =
-    workbenchDocument.bodies.flatMap((body) =>
-      sceneOperandOfBody(workbenchDocument, body.id) !== null
-        ? [{ id: body.id, name: body.name }]
-        : [],
-    );
+  // The authoring pools: each a pure reader of the document (see
+  // `./document-pools` for each pool's contract).
+  const sketchOptions = sketchOptionsOf(workbenchDocument);
+  const canAuthorSketchFeatures = canAuthorSketchFeaturesOf(workbenchDocument);
+  const hasExtrudeBase = hasExtrudeBaseOf(workbenchDocument);
+  const datumAxisOptions = datumAxisOptionsOf(workbenchDocument);
+  const datumPlaneOptions = datumPlaneOptionsOf(workbenchDocument);
+  const railDatums = railDatumsOf(workbenchDocument);
+  const sheetOptions = sheetOptionsOf(workbenchDocument);
+  const parameterNameOptions = parameterNameOptionsOf(workbenchDocument);
+  const featureProducedBodies = featureProducedBodiesOf(workbenchDocument);
   // The duplicate dialog's source pool (Phase 60): the SAME computable-body
   // predicate, read through the duplicate module's own reader — a copy of
   // a copy is legal input, the verb's iterative use.
   const duplicateBodies = duplicateSourceOptions(workbenchDocument);
-  // The topology pick surface: while a fillet/chamfer/shell or a face-op
-  // dialog is open, query the SETTLED scene's topology on demand (never
-  // per render) and offer every computed body whose snapshot the kernel
-  // can name for the verb's entity kind. The query is tied to the applied
-  // scene: before the first settle the dialog stays loading, and every
-  // settle (the boot, or the pass a document edit dispatches) re-reads
-  // it, so the picks always come from the scene that settled last. A
-  // closed dialog or a superseded query never writes.
-  const { documentTopology } = engine;
-  const topologyPickDialog: TopologyPickVerb | null =
-    featureDialog !== null &&
-    (isTopologyCutKind(featureDialog) || isFaceOpKind(featureDialog))
-      ? featureDialog
-      : null;
-  useEffect(() => {
-    if (topologyPickDialog === null) return;
-    setTopologyPickTargets(null);
-    setTopologyPickQueryError(null);
-    setTopologyPicks(null);
-    // Only a scene settled on THIS document may be queried: while an edit's
-    // pass is in flight the visible scene is still the previous document's,
-    // and its snapshots would pair with the edited bodies. Picking stays
-    // disabled (no targets) until the matching scene is visible.
-    if (applied === null || !settled) return;
-    const queriedRevision = applied.revision;
-    let current = true;
-    void documentTopology().then(
-      (inventory) => {
-        if (!current) return;
-        if (inventory !== null && inventory.revision !== queriedRevision) {
-          return;
-        }
-        setTopologyPickTargets(
-          workbenchDocument.bodies.flatMap((body) => {
-            const snapshot = inventory?.snapshots.get(body.id);
-            return snapshot !== undefined &&
-              sceneOperandOfBody(workbenchDocument, body.id) !== null &&
-              topologyPickOptionsOf(snapshot, topologyPickDialog).length > 0
-              ? [{ bodyId: body.id, name: body.name, snapshot }]
-              : [];
-          }),
-        );
-      },
-      (error: unknown) => {
-        if (!current) return;
-        setTopologyPickQueryError(
-          error instanceof Error ? error.message : String(error),
-        );
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [
-    applied,
-    documentTopology,
-    settled,
+  // The topology pick surface (./hooks/use-topology-pick-dialog): the
+  // pick state, the on-demand topology query, and the canvas pick
+  // gesture — called at the query effect's exact pre-carve position, so
+  // the composition's effect sequence is unchanged. `modalFeatureDialog`
+  // is the open dialog when it is NOT a pick verb — the feature dialog
+  // host's mount condition.
+  const {
+    handleTopologyPickPointer,
+    modalFeatureDialog,
+    topologyPickCamera,
     topologyPickDialog,
+    topologyPickQueryError,
+    topologyPickSelection,
+    topologyPickTargets,
+    topologyPicks,
+  } = useTopologyPickDialog({
+    applied,
+    documentTopology: engine.documentTopology,
+    featureDialog,
+    settled,
+    userCamera: viewSession.userCamera,
     workbenchDocument,
-  ]);
-  // The camera the anchors project through: the one the canvas renders
-  // (the session's user camera over the settled scene's own).
-  const topologyPickCamera =
-    applied === null
-      ? null
-      : (viewSession.userCamera ?? applied.state.projection.camera);
-  // The picks resolved against the offered targets: the picked target
-  // (its snapshot is the one the ordinals address) and its ordinals.
-  const topologyPickSelection: CadTopologyPickSelection | null = useMemo(() => {
-    if (topologyPicks === null || topologyPickTargets === null) return null;
-    const target = topologyPickTargets.find(
-      (option) => option.bodyId === topologyPicks.bodyId,
-    );
-    return target === undefined
-      ? null
-      : { target, ordinals: topologyPicks.ordinals };
-  }, [topologyPicks, topologyPickTargets]);
-  // The viewport pick gesture (the chain's `pickEdgeAt`): a pointer-down
-  // ON THE CANVAS selects the nearest projected anchor within the shared
-  // radius and folds it into the picks; a miss changes nothing, and a
-  // press on the floating panel or the view tools never picks.
-  const handleTopologyPickPointer = useCallback(
-    (event: PointerEvent<HTMLDivElement>): void => {
-      if (
-        topologyPickDialog === null ||
-        topologyPickTargets === null ||
-        topologyPickCamera === null ||
-        !(event.target instanceof HTMLCanvasElement)
-      ) {
-        return;
-      }
-      const frame = event.currentTarget.getBoundingClientRect();
-      const hit = nearestTopologyAnchor(
-        topologyTargetAnchorsOf(topologyPickTargets, topologyPickDialog, {
-          camera: topologyPickCamera,
-          width: frame.width,
-          height: frame.height,
-        }),
-        event.clientX - frame.left,
-        event.clientY - frame.top,
-      );
-      if (hit === null) return;
-      setTopologyPicks((current) =>
-        nextTopologyPicks(current, hit, topologyPickDialog),
-      );
-    },
-    [topologyPickCamera, topologyPickDialog, topologyPickTargets],
-  );
+  });
   // The body the rename dialog is renaming (its current name seeds the form).
   const renameBody =
     renameBodyId === null
@@ -1019,250 +527,16 @@ export function CompleteCadWorkbench({
       : (workbenchDocument.bodies.find((body) => body.id === renameBodyId) ??
         null);
 
-  /** Runs the sweep submission, surfacing the refusal and closing on success. */
-  const submitSweep = (profileId: string, pathId: string): void => {
-    const outcome = handleSweep(profileId, pathId);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the loft submission, surfacing the refusal and closing on success. */
-  const submitLoft = (sections: readonly LoftSectionChoice[]): void => {
-    const outcome = handleLoft(sections);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the create-sheet submission, surfacing the refusal and closing on success. */
-  const submitCreateSheet = (
-    submission: Parameters<typeof handleCreateSheet>[0],
-  ): void => {
-    const outcome = handleCreateSheet(submission);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the trim-surface submission, surfacing the refusal and closing on success. */
-  const submitTrimSurface = (submission: {
-    readonly sheetId: string;
-    readonly toolId: string;
-    readonly keepInside: 0 | 1;
-  }): void => {
-    const outcome = handleTrimSurface({
-      ...submission,
-      sheetId: createBodyId(submission.sheetId),
-      toolId: createBodyId(submission.toolId),
-    });
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the thicken-surface submission, surfacing the refusal and closing on success. */
-  const submitThickenSurface = (submission: {
-    readonly sheetId: string;
-    readonly thicknessMm: number | string;
-    readonly side: 1 | -1;
-  }): void => {
-    const outcome = handleThickenSurface({
-      ...submission,
-      sheetId: createBodyId(submission.sheetId),
-    });
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the knit-surface submission, surfacing the refusal and closing on success. */
-  const submitKnitSurface = (submission: {
-    readonly sheetIds: readonly string[];
-    readonly toleranceMm: number | string;
-  }): void => {
-    const outcome = handleKnitSurface({
-      ...submission,
-      sheetIds: submission.sheetIds.map((sheetId) => createBodyId(sheetId)),
-    });
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the offset-surface submission, surfacing the refusal and closing on success. */
-  const submitOffsetSurface = (submission: {
-    readonly sheetId: string;
-    readonly distanceMm: number | string;
-  }): void => {
-    const outcome = handleOffsetSurface({
-      ...submission,
-      sheetId: createBodyId(submission.sheetId),
-    });
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the helix submission, surfacing the refusal and closing on success. */
-  const submitHelix = (...args: Parameters<typeof handleHelix>): void => {
-    const outcome = handleHelix(...args);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the thread submission, surfacing the refusal and closing on success. */
-  const submitThread = (
-    specification: Parameters<typeof handleThread>[0],
-  ): void => {
-    const outcome = handleThread(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the draft submission, surfacing the refusal and closing on success. */
-  const submitDraft = (
-    specification: Parameters<typeof handleDraft>[0],
-  ): void => {
-    const outcome = handleDraft(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the rib submission, surfacing the refusal and closing on success. */
-  const submitRib = (specification: Parameters<typeof handleRib>[0]): void => {
-    const outcome = handleRib(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the scale submission, surfacing the refusal and closing on success. */
-  const submitScale = (
-    specification: Parameters<typeof handleScale>[0],
-  ): void => {
-    const outcome = handleScale(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the thicken submission, surfacing the refusal and closing on success. */
-  const submitThicken = (
-    specification: Parameters<typeof handleThicken>[0],
-  ): void => {
-    const outcome = handleThicken(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the split submission, surfacing the refusal and closing on success. */
-  const submitSplit = (specification: {
-    readonly datumPlaneId: string;
-    readonly side: 1 | -1;
-  }): void => {
-    const outcome = handleSplit(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the boolean submission (Phase 44), surfacing the refusal. */
-  const submitBoolean = (specification: {
-    readonly operation: "union" | "subtract" | "intersect";
-    readonly targetBodyId: string;
-    readonly toolBodyIds: readonly string[];
-    readonly keepToolBodies: boolean;
-  }): void => {
-    const outcome = handleBoolean(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the move-body submission (Phase 44), surfacing the refusal. */
-  const submitMoveBody = (specification: {
-    readonly offsetMm: readonly [number, number, number];
-    readonly rotation: {
-      readonly axis: 1 | 2 | 3;
-      readonly angleDeg: number;
-    } | null;
-  }): void => {
-    const outcome = handleMoveBody(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs a primitive submission (box/sphere/cylinder/cone), surfacing the refusal. */
-  const submitPrimitive = (submission: PrimitiveSubmission): void => {
-    const outcome = handlePrimitive(submission);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs a moveFace / deleteFace / replaceFace submission, surfacing the refusal. */
-  const submitFaceOp = (submission: FaceOpSubmission): void => {
-    const outcome = handleFaceOp(submission);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs a fillet / chamfer / shell submission, surfacing the refusal. */
-  const submitTopologyCut = (submission: TopologyCutSubmission): void => {
-    const outcome = handleTopologyCut(submission);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the duplicate submission (Phase 60), surfacing the refusal. */
-  const submitDuplicate = (
-    specification: Parameters<typeof handleDuplicate>[0],
-  ): void => {
-    const outcome = handleDuplicate(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the structured hole submission, surfacing the refusal. */
-  const submitStructuredHole = (
-    submission: Parameters<typeof handleStructuredHole>[0],
-  ): void => {
-    const outcome = handleStructuredHole(submission);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the pattern submission, surfacing the refusal and closing on success. */
-  const submitPattern = (specification: {
-    readonly legs: readonly {
-      readonly directionDeg: number;
-      readonly count: number;
-      readonly spacingMm: number;
-    }[];
-    readonly skips: readonly number[];
-  }): void => {
-    const outcome = handlePattern(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the path-pattern submission, surfacing the refusal and closing. */
-  const submitPatternPath = (specification: {
-    readonly sketchId: string;
-    readonly count: number;
-    readonly spacingMm: number;
-    readonly orientation: number;
-  }): void => {
-    const outcome = handlePatternPath(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
-  /** Runs the mirror submission, surfacing the refusal and closing on success. */
-  const submitMirror = (specification: {
-    readonly datumPlaneId: string;
-    readonly merge: number;
-  }): void => {
-    const outcome = handleMirror(specification);
-    setFeatureOutcome(outcome);
-    if (outcome.ok) setFeatureDialog(null);
-  };
-
   /**
-   * Runs the curve submission (Phase 47), surfacing the refusal and
-   * closing on success — the datum creation seam verbatim.
+   * Runs one feature-form submission, surfacing the refusal and closing
+   * on success — the ONE shared body of the pre-carve `submit*` wrappers
+   * (all 25 were identical down to these three lines; their per-verb
+   * handler calls now live in `runFeatureDialogSubmission`). The body
+   * rename submission stays explicit below: its success closes the RENAME
+   * dialog and clears the outcome region.
    */
-  const submitCurve = (authoring: CurveAuthoring): void => {
-    const outcome = handleCreateCurve(authoring);
+  const submitFeatureForm = (run: () => FeatureFormOutcome): void => {
+    const outcome = run();
     setFeatureOutcome(outcome);
     if (outcome.ok) setFeatureDialog(null);
   };
@@ -1272,44 +546,13 @@ export function CompleteCadWorkbench({
    * additionally resets the preview ghost's live values (a fresh form mount
    * re-seeds them through its change hook).
    */
-  const openFeatureDialog = useCallback(
-    (
-      kind:
-        | "surface-create"
-        | "surface-trim"
-        | "surface-thicken"
-        | "surface-knit"
-        | "surface-offset"
-        | "sweep"
-        | "loft"
-        | "helix"
-        | "thread"
-        | "draft"
-        | "rib"
-        | "scale"
-        | "thicken"
-        | "split"
-        | "hole"
-        | "pattern"
-        | "patternPath"
-        | "mirror"
-        | "datum"
-        | "curve"
-        | "boolean"
-        | "moveBody"
-        | "duplicate"
-        | PrimitiveKind
-        | TopologyCutKind
-        | FaceOpKind,
-    ): void => {
-      setFeatureOutcome(null);
-      if (kind === "hole") {
-        setHoleDialogValues(null);
-      }
-      setFeatureDialog(kind);
-    },
-    [],
-  );
+  const openFeatureDialog = useCallback((kind: FeatureDialogKind): void => {
+    setFeatureOutcome(null);
+    if (kind === "hole") {
+      setHoleDialogValues(null);
+    }
+    setFeatureDialog(kind);
+  }, []);
   // The sketch-on-face refusal (a curved face, an unsettled scene): the
   // last attempt's message, surfaced as the viewport's honest status chip.
   const [sketchOnFaceNote, setSketchOnFaceNote] = useState<string | null>(null);
@@ -1350,465 +593,80 @@ export function CompleteCadWorkbench({
 
   // The command list is derived once per relevant state identity; every
   // run() routes through a public surface (the hooks and page actions).
-  const commands = useMemo<readonly CadCommandDescriptor[]>(() => {
-    const list: CadCommandDescriptor[] = [];
-    const toolLabels: Readonly<Record<string, string>> = {
-      [SELECT_TOOL_ID]: "Select",
-      [MEASURE_TOOL_ID]: "Measure",
-      [ROTATE_TOOL_ID]: "Rotate",
-    };
-    toolsApi.toolIds.forEach((toolId, index) => {
-      list.push({
-        disabled:
-          toolsApi.phase === "active" && toolsApi.activeToolId === toolId,
-        group: "Tools",
-        id: `tool-${toolId}`,
-        keywords: "activate tool arm",
-        label: toolLabels[toolId] ?? toolId,
-        run: () => {
-          toolsApi.arm(toolId);
-        },
-        shortcut: index < 9 ? String(index + 1) : undefined,
-      });
-    });
-    list.push(
-      {
-        disabled: !historyApi.canUndo,
-        group: "History",
-        id: "undo",
-        label: "Undo",
-        run: () => {
-          historyApi.undo();
-        },
-      },
-      {
-        disabled: !historyApi.canRedo,
-        group: "History",
-        id: "redo",
-        label: "Redo",
-        run: () => {
-          historyApi.redo();
-        },
-      },
-      {
-        disabled: rollback === null,
-        group: "History",
-        id: "clear-rollback",
-        keywords: "timeline marker",
-        label: "Remove rollback point",
-        run: () => {
-          setRollback(null);
-        },
-      },
-    );
-    list.push(
-      {
-        disabled: selectionApi.selected.length === 0,
-        group: "Workspace",
-        id: "clear-selection",
-        keywords: "deselect",
-        label: "Clear selection",
-        run: clearSelection,
-      },
-      {
-        group: "Workspace",
-        id: "sketch",
-        keywords: "draw extrude revolve create",
-        label: "Sketch workspace",
-        run: () => {
-          setMode("sketch");
-        },
-      },
-      {
-        disabled: datumPlaneOptions.length === 0,
-        group: "Workspace",
-        id: "surface-create",
-        keywords: "surface sheet plane patch datum create base untrimmed",
-        label: "Create a base sheet on a datum plane",
-        run: () => {
-          openFeatureDialog("surface-create");
-        },
-      },
-      {
-        disabled: sheetOptions.length < 2,
-        group: "Workspace",
-        id: "surface-trim",
-        keywords: "surface trim sheet tool region keep cut",
-        label: "Trim one sheet by another",
-        run: () => {
-          openFeatureDialog("surface-trim");
-        },
-      },
-      {
-        disabled: sheetOptions.length === 0,
-        group: "Workspace",
-        id: "surface-thicken",
-        keywords: "surface thicken sheet solid wall thickness",
-        label: "Thicken a sheet into a solid",
-        run: () => {
-          openFeatureDialog("surface-thicken");
-        },
-      },
-      {
-        disabled: sheetOptions.length < 2,
-        group: "Workspace",
-        id: "surface-knit",
-        keywords: "surface knit sew sheets shell tolerance stitch",
-        label: "Knit sheets into a shell",
-        run: () => {
-          openFeatureDialog("surface-knit");
-        },
-      },
-      {
-        disabled: sheetOptions.length === 0,
-        group: "Workspace",
-        id: "surface-offset",
-        keywords: "surface offset sheet move distance normals",
-        label: "Offset a sheet",
-        run: () => {
-          openFeatureDialog("surface-offset");
-        },
-      },
-      {
-        disabled: holeBase === undefined,
-        group: "Workspace",
-        id: "hole",
-        keywords: "cut drill solid create",
-        label: "Hole the last extrusion",
-        run: handleHole,
-      },
-      {
-        disabled: !hasExtrudeBase,
-        group: "Workspace",
-        id: "hole-spec",
-        keywords:
-          "hole counterbore countersink taper threaded tap drill iso positions spec create",
-        label:
-          "Cut a structured hole (counterbore, countersink, taper, thread)",
-        run: () => {
-          openFeatureDialog("hole");
-        },
-      },
-      // The primitive verbs: one row per kind, never disabled — a
-      // primitive consumes nothing, so the verb works on a blank bench.
-      ...PRIMITIVE_KINDS.map((kind) => ({
-        group: "Workspace",
-        id: `primitive-${kind}`,
-        keywords: PRIMITIVE_COMMAND_KEYWORDS[kind],
-        label: primitiveFormTitle(kind),
-        run: () => {
-          openFeatureDialog(kind);
-        },
-      })),
-      // The topology-cut verbs: disabled until the document computes a
-      // body to cut (the picks address a computed solid's topology).
-      ...TOPOLOGY_CUT_KINDS.map((kind) => ({
-        disabled: featureProducedBodies.length === 0,
-        group: "Workspace",
-        id: kind,
-        keywords: TOPOLOGY_CUT_COMMAND_KEYWORDS[kind],
-        label: topologyCutFormTitle(kind),
-        run: () => {
-          openFeatureDialog(kind);
-        },
-      })),
-      // The face-op verbs: disabled until the document computes a body to
-      // operate on (the face pick addresses a computed solid's topology);
-      // replaceFace also needs a datum plane to re-close the face onto.
-      ...FACE_OP_KINDS.map((kind) => ({
-        disabled:
-          featureProducedBodies.length === 0 ||
-          (kind === "replaceFace" && datumPlaneOptions.length === 0),
-        group: "Workspace",
-        id: FACE_OP_COMMAND_IDS[kind],
-        keywords: FACE_OP_COMMAND_KEYWORDS[kind],
-        label: faceOpFormTitle(kind),
-        run: () => {
-          openFeatureDialog(kind);
-        },
-      })),
-      {
-        disabled: !canAuthorSketchFeatures,
-        group: "Workspace",
-        id: "sweep",
-        keywords: "sweep pipe path spine solid create",
-        label: "Sweep a profile along a path",
-        run: () => {
-          openFeatureDialog("sweep");
-        },
-      },
-      {
-        disabled: !canAuthorSketchFeatures,
-        group: "Workspace",
-        id: "loft",
-        keywords: "loft sections morph solid create",
-        label: "Loft ordered sections",
-        run: () => {
-          openFeatureDialog("loft");
-        },
-      },
-      {
-        disabled: !canAuthorSketchFeatures,
-        group: "Workspace",
-        id: "helix",
-        keywords: "helix coil spring screw spiral curve create",
-        label: "Sweep a profile along a helix",
-        run: () => {
-          openFeatureDialog("helix");
-        },
-      },
-      {
-        disabled: !canAuthorSketchFeatures,
-        group: "Workspace",
-        id: "draft",
-        keywords: "draft taper extrude wall angle mold create",
-        label: "Extrude with a draft taper",
-        run: () => {
-          openFeatureDialog("draft");
-        },
-      },
-      {
-        disabled: !(canAuthorSketchFeatures && hasExtrudeBase),
-        group: "Workspace",
-        id: "rib",
-        keywords: "rib stiffener gusset union create",
-        label: "Add a rib to the last extrusion",
-        run: () => {
-          openFeatureDialog("rib");
-        },
-      },
-      {
-        disabled: !hasExtrudeBase,
-        group: "Workspace",
-        id: "scale",
-        keywords: "scale uniform factor transform create",
-        label: "Scale the last extrusion",
-        run: () => {
-          openFeatureDialog("scale");
-        },
-      },
-      {
-        disabled: !hasExtrudeBase,
-        group: "Workspace",
-        id: "thicken",
-        keywords: "thicken hollow shell wall offset create",
-        label: "Hollow the last extrusion closed",
-        run: () => {
-          openFeatureDialog("thicken");
-        },
-      },
-      {
-        disabled: !(datumPlaneOptions.length >= 1 && hasExtrudeBase),
-        group: "Workspace",
-        id: "split",
-        keywords: "split cut plane half body create",
-        label: "Split the last extrusion by a plane",
-        run: () => {
-          openFeatureDialog("split");
-        },
-      },
-      {
-        disabled: !hasExtrudeBase,
-        group: "Workspace",
-        id: "pattern",
-        keywords: "pattern array repeat instances legs skip linear create",
-        label: "Pattern the last extrusion",
-        run: () => {
-          openFeatureDialog("pattern");
-        },
-      },
-      {
-        disabled: !(canAuthorSketchFeatures && hasExtrudeBase),
-        group: "Workspace",
-        id: "pattern-path",
-        keywords:
-          "pattern path chain arc length stations tangent follow create",
-        label: "Repeat the last extrusion along a path",
-        run: () => {
-          openFeatureDialog("patternPath");
-        },
-      },
-      {
-        disabled: !(datumPlaneOptions.length >= 1 && hasExtrudeBase),
-        group: "Workspace",
-        id: "mirror",
-        keywords: "mirror reflect datum plane symmetric merge copy create",
-        label: "Mirror the last extrusion by a plane",
-        run: () => {
-          openFeatureDialog("mirror");
-        },
-      },
-      {
-        disabled: !hasExtrudeBase,
-        group: "Workspace",
-        id: "thread",
-        keywords: "thread iso metric screw bolt tap helical create",
-        label: "Thread the last extrusion",
-        run: () => {
-          openFeatureDialog("thread");
-        },
-      },
-      {
-        disabled: !hasFaceSelection,
-        group: "Workspace",
-        id: "sketch-on-face",
-        keywords: "sketch on face datum plane anchor pad create",
-        label: "Sketch on the selected face",
-        run: sketchOnSelectedFace,
-      },
-      {
-        disabled: !(featureProducedBodies.length >= 2),
-        group: "Workspace",
-        id: "boolean",
-        keywords: "boolean union subtract intersect combine bodies cut join",
-        label: "Combine bodies (boolean)",
-        run: () => {
-          openFeatureDialog("boolean");
-        },
-      },
-      {
-        disabled: !hasExtrudeBase,
-        group: "Workspace",
-        id: "move-body",
-        keywords: "move translate rotate body position transform",
-        label: "Move the last extrusion",
-        run: () => {
-          openFeatureDialog("moveBody");
-        },
-      },
-      {
-        disabled: duplicateBodies.length === 0,
-        group: "Workspace",
-        id: "duplicate",
-        keywords:
-          "duplicate copy transform translate rotate array repeat instances iterative create",
-        label: "Duplicate & transform a body",
-        run: () => {
-          openFeatureDialog("duplicate");
-        },
-      },
-      {
-        group: "Workspace",
-        id: "create-datum",
-        keywords: "datum plane axis point coordinate system reference create",
-        label: "Create datum geometry",
-        run: () => {
-          openFeatureDialog("datum");
-        },
-      },
-      {
-        group: "Workspace",
-        id: "create-curve",
-        keywords:
-          "curve spline helix equation spine wire path interpolated control create",
-        label: "Create a 3D curve",
-        run: () => {
-          openFeatureDialog("curve");
-        },
-      },
-    );
-    if (io !== undefined) {
-      list.push(
-        {
-          disabled: applied === null,
-          group: "File",
-          id: "export",
-          keywords: "stl 3mf glb save download",
-          label: "Export model",
-          run: () => {
-            setExportDialogOpen(true);
-          },
-        },
-        {
-          group: "File",
-          id: "import",
-          keywords: "stl 3mf obj step brep iges dxf svg open upload",
-          label: "Import model",
-          run: () => {
-            setImportDialogOpen(true);
-          },
-        },
-      );
-    }
-    list.push(
-      {
-        disabled: applied === null,
-        group: "File",
-        id: "export-snapshot-png",
-        keywords: "snapshot png image capture viewport screenshot export",
-        label: "Export viewport snapshot (PNG)",
-        run: () => {
-          void exportSnapshotPng();
-        },
-      },
-      {
-        disabled: applied === null,
-        group: "File",
-        id: "export-turntable",
-        keywords: "turntable series rotate frames png snapshot export",
-        label: "Export turntable series (8 frames)",
-        run: () => {
-          const camera =
-            viewSession.userCamera ??
-            (showingPreview
-              ? (ioSurface.preview?.projection.camera ?? null)
-              : (applied?.state.projection.camera ?? null));
-          if (camera !== null) void exportTurntableSeries(camera);
-        },
-      },
-      {
-        disabled: applied === null,
-        group: "File",
-        id: "export-isometric",
-        keywords: "isometric series front top right views png snapshot export",
-        label: "Export isometric series (4 views)",
-        run: () => {
-          void exportIsometricSeries();
-        },
-      },
-    );
-    // The four agent chat commands (Phase 4.4): the toggle rides the
-    // shared view state; the session-scoped three dispatch through the
-    // live session the mounted chat panel reports.
-    list.push(
-      ...createAgentChatCommands({
-        session: agentChatSession,
-        view: agentChatView,
-        onViewChange: setAgentChatView,
+  // The catalog itself is the pure builder (./command-catalog — the
+  // KernelSelector plug seam); the dep list below is the memo's EXACT
+  // pre-carve list, so the same inputs yield the same catalog.
+  const commands = useMemo<readonly CadCommandDescriptor[]>(
+    () =>
+      buildWorkbenchCommands({
+        agentChatSession,
+        agentChatView,
+        applied,
+        backend,
+        canAuthorSketchFeatures,
+        clearSelection,
+        datumPlaneCount: datumPlaneOptions.length,
+        duplicateBodyCount: duplicateBodies.length,
+        exportIsometricSeries,
+        exportSnapshotPng,
+        exportTurntableSeries,
+        featureProducedBodyCount: featureProducedBodies.length,
+        handleHole,
+        hasExtrudeBase,
+        hasFaceSelection,
+        hasIo: io !== undefined,
+        historyApi,
+        holeBase,
+        onBackendChange,
+        openFeatureDialog,
+        previewCamera: ioSurface.preview?.projection.camera ?? null,
+        rollback,
+        selectionCount: selectionApi.selected.length,
+        setAgentChatView,
+        setExportDialogOpen,
+        setImportDialogOpen,
+        setMode,
+        setRollback,
+        sheetCount: sheetOptions.length,
+        showingPreview,
+        sketchOnSelectedFace,
+        toolsApi,
+        userCamera: viewSession.userCamera,
       }),
-    );
-    return list;
-  }, [
-    agentChatSession,
-    agentChatView,
-    applied,
-    canAuthorSketchFeatures,
-    clearSelection,
-    duplicateBodies.length,
-    exportIsometricSeries,
-    exportSnapshotPng,
-    exportTurntableSeries,
-    featureProducedBodies.length,
-    handleHole,
-    hasExtrudeBase,
-    datumPlaneOptions.length,
-    sheetOptions.length,
-    hasFaceSelection,
-    historyApi,
-    holeBase,
-    io,
-    ioSurface.preview?.projection.camera,
-    openFeatureDialog,
-    rollback,
-    selectionApi.selected.length,
-    setAgentChatView,
-    setMode,
-    setRollback,
-    showingPreview,
-    sketchOnSelectedFace,
-    toolsApi,
-    viewSession.userCamera,
-  ]);
+    [
+      agentChatSession,
+      agentChatView,
+      applied,
+      backend,
+      canAuthorSketchFeatures,
+      clearSelection,
+      duplicateBodies.length,
+      exportIsometricSeries,
+      exportSnapshotPng,
+      exportTurntableSeries,
+      featureProducedBodies.length,
+      handleHole,
+      hasExtrudeBase,
+      datumPlaneOptions.length,
+      sheetOptions.length,
+      hasFaceSelection,
+      historyApi,
+      holeBase,
+      io,
+      ioSurface.preview?.projection.camera,
+      onBackendChange,
+      openFeatureDialog,
+      rollback,
+      selectionApi.selected.length,
+      setAgentChatView,
+      setMode,
+      setRollback,
+      showingPreview,
+      sketchOnSelectedFace,
+      toolsApi,
+      viewSession.userCamera,
+    ],
+  );
 
   // The WebMCP binding (Phase 7 + the Phase 2.1 capture tool + the site's
   // authoring skill): the twelve workbench tools registered for the page's
@@ -1911,104 +769,47 @@ export function CompleteCadWorkbench({
 
   // CENTER's HUD, by named corner (see `CadViewportHud`). Each corner is
   // host CONTENT; the zone owns where it sits and the pointer discipline.
+  // The corner elements are the ./hud-corners factories, called during
+  // THIS render (the rail-slot-defaults pattern).
 
   // The camera-projected overlays: pure functions of the document and the
   // projection, never serialized, covering the whole frame.
-  const hudProjected =
-    showingPreview || applied === null ? null : (
-      <>
-        {workbenchDocument.datums.length > 0 ? (
-          <CadDatumOverlay
-            document={workbenchDocument}
-            projection={applied.state.projection}
-          />
-        ) : null}
-        {/* The Phase 47 curve overlay: the document's 3D curve records as
-          camera-projected station polylines over the settled scene — the
-          datum overlay's discipline. */}
-        {workbenchDocument.curves.length > 0 ? (
-          <CadCurveOverlay
-            document={workbenchDocument}
-            projection={applied.state.projection}
-          />
-        ) : null}
-        {/* The Phase 42 hole dialog's preview ghost: the planned hole's
-          footprint over the settled scene, a pure function of the
-          dialog's live values — never a dispatch, never serialized. */}
-        {featureDialog === "hole" && holeDialogValues !== null ? (
-          <CadHolePreviewGhost
-            bounds={applied.state.measurement.bounds}
-            document={workbenchDocument}
-            projection={applied.state.projection}
-            values={holeDialogValues}
-          />
-        ) : null}
-        {/* The topology verbs' NON-MODAL pick surface: the projected
-          anchors over the settled scene (the canvas stays live for orbit
-          and pick; the panel below carries the picks and the form). */}
-        {topologyPickDialog !== null &&
-        topologyPickTargets !== null &&
-        topologyPickCamera !== null ? (
-          <CadTopologyPickOverlay
-            camera={topologyPickCamera}
-            picks={topologyPicks}
-            targets={topologyPickTargets}
-            verb={topologyPickDialog}
-          />
-        ) : null}
-        {topologyPickDialog !== null ? (
-          <CadTopologyPickPanel
-            datumPlanes={datumPlaneOptions}
-            error={
-              featureOutcome !== null && !featureOutcome.ok
-                ? `${featureOutcome.code}: ${featureOutcome.message}`
-                : null
-            }
-            key={topologyPickDialog}
-            onCancel={() => {
-              setFeatureDialog(null);
-              setFeatureOutcome(null);
-            }}
-            onFaceOp={submitFaceOp}
-            onTopologyCut={submitTopologyCut}
-            queryError={topologyPickQueryError}
-            selection={topologyPickSelection}
-            targets={topologyPickTargets}
-            verb={topologyPickDialog}
-          />
-        ) : null}
-      </>
-    );
+  const hudProjected = buildHudProjected({
+    applied,
+    datumPlanes: datumPlaneOptions,
+    document: workbenchDocument,
+    featureDialog,
+    featureOutcome,
+    holeDialogValues,
+    onCancelPick: () => {
+      setFeatureDialog(null);
+      setFeatureOutcome(null);
+    },
+    onFaceOp: (submission) => {
+      submitFeatureForm(() => engine.handleFaceOp(submission));
+    },
+    onTopologyCut: (submission) => {
+      submitFeatureForm(() => engine.handleTopologyCut(submission));
+    },
+    showingPreview,
+    topologyPickCamera,
+    topologyPickDialog,
+    topologyPickQueryError,
+    topologyPickSelection,
+    topologyPickTargets,
+    topologyPicks,
+  });
 
   // TOP LEFT: what the stage is showing. The import preview is the one
   // state where the stage is not the document.
-  const hudTopLeft = !showingPreview ? null : (
-    <div className="pointer-events-auto flex items-center gap-(--gap) rounded-sm border border-viewport-rule bg-viewport-scrim px-2 py-1">
-      <span className="font-mono text-data text-viewport-ink-dim">
-        {`preview: ${ioSurface.preview?.source ?? ""} mesh: geometry only, not in the document`}
-      </span>
-      <ToolButton
-        className="text-viewport-ink-dim hover:bg-viewport-rule hover:text-viewport-ink"
-        data-testid="complete-clear-import"
-        onClick={ioSurface.onClearPreview}
-        size="sm"
-      >
-        Back to model
-      </ToolButton>
-    </div>
-  );
+  const hudTopLeft = buildHudTopLeft({
+    onClearPreview: ioSurface.onClearPreview,
+    previewSource: ioSurface.preview?.source ?? null,
+    showingPreview,
+  });
 
   // TOP RIGHT: what the last action has to say about itself.
-  const hudTopRight =
-    sketchOnFaceNote === null ? null : (
-      <div
-        className="rounded-sm border border-destructive/40 bg-overlay px-2 py-1 text-ui text-destructive shadow-overlay"
-        data-testid="sketch-on-face-note"
-        role="alert"
-      >
-        {sketchOnFaceNote}
-      </div>
-    );
+  const hudTopRight = buildHudTopRight(sketchOnFaceNote);
 
   // The HUD's self-positioning LAYER: the Phase 45 navigation/display
   // strip — view cube, standard views, projection toggle, display modes,
@@ -2048,78 +849,19 @@ export function CompleteCadWorkbench({
     />
   );
 
-  // BOTTOM CENTER: the one transient teaching card.
-  const hudBottomCenter = !sketchHintOpen ? null : (
-    <div className="pointer-events-auto" data-testid="workbench-sketch-hint">
-      {/* The card is a floating surface, so it is the `overlay` rung with
-          the scheme-tinted overlay shadow — not an amber-edged
-          translucent plate with a black drop. It used to be bordered,
-          washed, icon-tinted AND word-tinted in the signal colour: four
-          accents on one transient card, while the armed tool had to make
-          do with the same hue. It now keeps NONE of them: the last one
-          was the taught verb, tinted amber mid-sentence, and the accent
-          rule has no entry for a word in prose — it has the armed tool,
-          the selected entity and one confirming action. A verb this card
-          is teaching is emphasised the way prose emphasises, in the
-          instrument's own ink. */}
-      <div className="flex items-start gap-(--gap-group) rounded-md border border-rule-strong bg-overlay px-3 py-2 shadow-overlay">
-        <span
-          aria-hidden="true"
-          className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border border-rule bg-well ink-dim"
-        >
-          <PencilLine className="size-3.5" />
-        </span>
-        {/* The prose column is BOUNDED: left to `w-max` the card grew to
-            the stage's full width and pushed its own verbs under the view
-            strip at 1280. A teaching card is a paragraph, not a banner. */}
-        <div className="min-w-0 max-w-[22rem]">
-          <p className="text-ui ink">
-            Start a sketch to build geometry — draw a profile, then{" "}
-            <span className="font-medium ink">Extrude</span>.
-          </p>
-          <p className="mt-0.5 text-label ink-dim">
-            The guide plate is your starter document. Or press{" "}
-            <KeyCap>Ctrl+K</KeyCap> and run “Sketch workspace” — or skip the
-            sketch with a primitive (“Add a box”, sphere, cylinder, cone).
-          </p>
-        </div>
-        <ToolGroup
-          className="shrink-0"
-          label="Getting started"
-          separated={false}
-        >
-          <ToolButton
-            data-testid="workbench-sketch-hint-start"
-            onClick={() => {
-              setMode("sketch");
-            }}
-            size="sm"
-          >
-            Start a sketch
-          </ToolButton>
-          <ToolButton
-            data-testid="workbench-sketch-hint-primitive"
-            onClick={() => {
-              openFeatureDialog("box");
-            }}
-            size="sm"
-          >
-            Add a box
-          </ToolButton>
-          <ToolButton
-            aria-label="Dismiss the getting-started hint"
-            className="w-(--control-h) justify-center px-0"
-            data-testid="workbench-sketch-hint-dismiss"
-            onClick={dismissSketchHint}
-            size="sm"
-            title="Dismiss"
-          >
-            <X />
-          </ToolButton>
-        </ToolGroup>
-      </div>
-    </div>
-  );
+  // BOTTOM CENTER: the one transient teaching card
+  // (./zones/sketch-hint-card).
+  const hudBottomCenter = !sketchHintOpen
+    ? null
+    : sketchHintCard({
+        onAddBox: () => {
+          openFeatureDialog("box");
+        },
+        onDismiss: dismissSketchHint,
+        onEnterSketch: () => {
+          setMode("sketch");
+        },
+      });
 
   const defaultViewport = (
     <WorkbenchViewport
@@ -2386,6 +1128,7 @@ export function CompleteCadWorkbench({
       data-import-volume={ioSurface.preview?.volumeText ?? ""}
       data-import-detail={ioSurface.preview?.detailJson ?? ""}
       data-imported-frames={String(importedFrames)}
+      data-kernel={backend ?? "springrep"}
       data-rendered-frames={String(engine.renderedFrames)}
       data-scene-kind={engine.activeScene}
       data-scene-extents={
@@ -2574,329 +1317,60 @@ export function CompleteCadWorkbench({
         }
       />
       {ioDialogs}
-      {/* The Phase 38 feature dialog: one kind-switched surface hosting the
-          Formedible sweep/loft forms; a structured refusal surfaces verbatim
-          in the error region and the dialog stays open (the import dialog's
-          failure discipline). The dialog MOUNTS ONLY WHEN OPEN — the io
-          dialogs' `if (!open) return null` discipline (see
-          `cad-io-dialog.tsx`): a closed Base UI dialog renders nothing, so
-          its Root never enters the server-rendered tree. That discipline is
-          load-bearing here: the dialog opens only from a client interaction,
-          and a server-mounted `Dialog.Root` (even closed) breaks the route's
-          SSR — Base UI's store-batching hooks ride the
-          `use-sync-external-store` shim, whose CJS factory re-requires
-          `react` at runtime (a second React instance beside the bundled one
-          the SSR renderer drives) → "Invalid hook call" → the whole route
-          degrades to the client-only shell. (The bundler-level cure has
-          since landed: vite.config.ts aliases the shim subpaths onto the
-          single bundled React, so a stray server-mounted Root no longer
-          explodes — the discipline stands regardless: a closed dialog has
-          nothing to render server-side.) */}
-      {featureDialog !== null && topologyPickDialog === null ? (
-        <Dialog
-          onOpenChange={(open) => {
-            if (!open) {
-              setFeatureDialog(null);
-              setHoleDialogValues(null);
-            }
+      {/* The Phase 38 feature dialog (./feature-dialog-host): one
+          kind-switched surface hosting the Formedible feature forms; a
+          structured refusal surfaces verbatim in the error region and the
+          dialog stays open (the import dialog's failure discipline). The
+          dialog MOUNTS ONLY WHEN OPEN — the io dialogs' `if (!open) return
+          null` discipline; the full SSR rationale lives on the host's
+          file header (Base UI store hooks + the use-sync-external-store
+          shim). `modalFeatureDialog` is the open dialog exactly when it
+          is not a pick verb — the pre-carve mount condition, derived once
+          in the pick hook. */}
+      {modalFeatureDialog !== null ? (
+        <FeatureDialogHost
+          bodies={featureProducedBodies}
+          datumAxes={datumAxisOptions}
+          datumPlanes={datumPlaneOptions}
+          duplicateBodies={duplicateBodies}
+          kind={modalFeatureDialog}
+          onClose={() => {
+            setFeatureDialog(null);
+            setHoleDialogValues(null);
           }}
-          open
-        >
-          <DialogContent
-            className="sm:max-w-md"
-            data-testid="feature-form-dialog"
-          >
-            <DialogHeader>
-              <DialogTitle>
-                {featureDialog === "surface-create"
-                  ? "Create base sheet"
-                  : featureDialog === "surface-trim"
-                    ? "Trim sheet"
-                    : featureDialog === "surface-thicken"
-                      ? "Thicken sheet"
-                      : featureDialog === "surface-knit"
-                        ? "Knit sheets"
-                        : featureDialog === "surface-offset"
-                          ? "Offset sheet"
-                          : featureDialog === "sweep"
-                            ? CAD_FEATURE_FORM_LABELS.sweepTitle
-                            : featureDialog === "loft"
-                              ? CAD_FEATURE_FORM_LABELS.loftTitle
-                              : featureDialog === "helix"
-                                ? CAD_FEATURE_FORM_LABELS.helixTitle
-                                : featureDialog === "thread"
-                                  ? CAD_FEATURE_FORM_LABELS.threadTitle
-                                  : featureDialog === "draft"
-                                    ? CAD_FEATURE_FORM_LABELS.draftTitle
-                                    : featureDialog === "rib"
-                                      ? CAD_FEATURE_FORM_LABELS.ribTitle
-                                      : featureDialog === "scale"
-                                        ? CAD_FEATURE_FORM_LABELS.scaleTitle
-                                        : featureDialog === "thicken"
-                                          ? CAD_FEATURE_FORM_LABELS.thickenTitle
-                                          : featureDialog === "split"
-                                            ? CAD_FEATURE_FORM_LABELS.splitTitle
-                                            : featureDialog === "hole"
-                                              ? CAD_FEATURE_FORM_LABELS.holeTitle
-                                              : featureDialog === "pattern"
-                                                ? CAD_FEATURE_FORM_LABELS.patternTitle
-                                                : featureDialog ===
-                                                    "patternPath"
-                                                  ? CAD_FEATURE_FORM_LABELS.patternPathTitle
-                                                  : featureDialog === "mirror"
-                                                    ? CAD_FEATURE_FORM_LABELS.mirrorTitle
-                                                    : featureDialog ===
-                                                        "boolean"
-                                                      ? CAD_FEATURE_FORM_LABELS.booleanTitle
-                                                      : featureDialog ===
-                                                          "moveBody"
-                                                        ? CAD_FEATURE_FORM_LABELS.moveBodyTitle
-                                                        : isPrimitiveKind(
-                                                              featureDialog,
-                                                            )
-                                                          ? primitiveFormTitle(
-                                                              featureDialog,
-                                                            )
-                                                          : featureDialog ===
-                                                              "duplicate"
-                                                            ? CAD_FEATURE_FORM_LABELS.duplicateTitle
-                                                            : featureDialog ===
-                                                                "curve"
-                                                              ? CURVE_FORM_LABELS.title
-                                                              : DATUM_FORM_LABELS.title}
-              </DialogTitle>
-            </DialogHeader>
-            <p className="text-body ink-dim">
-              {featureDialog === "surface-create"
-                ? "Bind an untrimmed plane patch to a datum plane: the base sheet the surface operations reshape."
-                : featureDialog === "surface-trim"
-                  ? "Trim one sheet by another: keep or cut the tool's region (the surfaceOps family)."
-                  : featureDialog === "surface-thicken"
-                    ? "Thicken a sheet into a solid: a wall on the picked side of the surface."
-                    : featureDialog === "surface-knit"
-                      ? "Sew two or more sheets along their shared edges; a boundary-consistent knit closes into a solid."
-                      : featureDialog === "surface-offset"
-                        ? "Move the sheet's surface along its normals by a signed distance, keeping it open."
-                        : featureDialog === "sweep"
-                          ? CAD_FEATURE_FORM_LABELS.sweepHint
-                          : featureDialog === "loft"
-                            ? CAD_FEATURE_FORM_LABELS.loftHint
-                            : featureDialog === "helix"
-                              ? CAD_FEATURE_FORM_LABELS.helixHint
-                              : featureDialog === "thread"
-                                ? CAD_FEATURE_FORM_LABELS.threadHint
-                                : featureDialog === "rib"
-                                  ? CAD_FEATURE_FORM_LABELS.ribHint
-                                  : featureDialog === "scale"
-                                    ? CAD_FEATURE_FORM_LABELS.scaleHint
-                                    : featureDialog === "thicken"
-                                      ? CAD_FEATURE_FORM_LABELS.thickenHint
-                                      : featureDialog === "split"
-                                        ? CAD_FEATURE_FORM_LABELS.splitHint
-                                        : featureDialog === "hole"
-                                          ? CAD_FEATURE_FORM_LABELS.holeHint
-                                          : featureDialog === "pattern"
-                                            ? CAD_FEATURE_FORM_LABELS.patternHint
-                                            : featureDialog === "patternPath"
-                                              ? CAD_FEATURE_FORM_LABELS.patternPathHint
-                                              : featureDialog === "mirror"
-                                                ? CAD_FEATURE_FORM_LABELS.mirrorHint
-                                                : featureDialog === "boolean"
-                                                  ? CAD_FEATURE_FORM_LABELS.booleanHint
-                                                  : featureDialog === "moveBody"
-                                                    ? CAD_FEATURE_FORM_LABELS.moveBodyHint
-                                                    : isPrimitiveKind(
-                                                          featureDialog,
-                                                        )
-                                                      ? CAD_FEATURE_FORM_LABELS.primitiveHint
-                                                      : featureDialog ===
-                                                          "duplicate"
-                                                        ? CAD_FEATURE_FORM_LABELS.duplicateHint
-                                                        : featureDialog ===
-                                                            "curve"
-                                                          ? CURVE_FORM_LABELS.hint
-                                                          : DATUM_FORM_LABELS.hint}
-            </p>
-            {featureDialog === "surface-create" ? (
-              <CreateSheetForm
-                datums={datumPlaneOptions}
-                onCreateSheet={submitCreateSheet}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "surface-trim" ? (
-              <TrimSurfaceForm
-                sheets={sheetOptions}
-                onTrim={submitTrimSurface}
-              />
-            ) : featureDialog === "surface-thicken" ? (
-              <ThickenSurfaceForm
-                sheets={sheetOptions}
-                onThickenSurface={submitThickenSurface}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "surface-knit" ? (
-              <KnitSurfaceForm
-                sheets={sheetOptions}
-                onKnit={submitKnitSurface}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "surface-offset" ? (
-              <OffsetSurfaceForm
-                sheets={sheetOptions}
-                onOffset={submitOffsetSurface}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "sweep" ? (
-              <SweepFeatureForm
-                onSweep={submitSweep}
-                sketches={sketchOptions}
-              />
-            ) : featureDialog === "loft" ? (
-              <LoftFeatureForm onLoft={submitLoft} sketches={sketchOptions} />
-            ) : featureDialog === "helix" ? (
-              <HelixFeatureForm
-                datumAxes={datumAxisOptions}
-                onHelix={submitHelix}
-                parameterNames={parameterNameOptions}
-                sketches={sketchOptions}
-              />
-            ) : featureDialog === "thread" ? (
-              <ThreadFeatureForm
-                onThread={submitThread}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "draft" ? (
-              <DraftFeatureForm
-                onDraft={submitDraft}
-                parameterNames={parameterNameOptions}
-                sketches={sketchOptions}
-              />
-            ) : featureDialog === "rib" ? (
-              <RibFeatureForm
-                onRib={submitRib}
-                parameterNames={parameterNameOptions}
-                sketches={sketchOptions}
-              />
-            ) : featureDialog === "scale" ? (
-              <ScaleFeatureForm
-                onScale={submitScale}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "thicken" ? (
-              <ThickenFeatureForm
-                onThicken={submitThicken}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "split" ? (
-              <SplitFeatureForm
-                datumPlanes={datumPlaneOptions}
-                onSplit={submitSplit}
-              />
-            ) : featureDialog === "hole" ? (
-              <HoleFeatureForm
-                datumAxes={datumAxisOptions}
-                onHole={submitStructuredHole}
-                onValuesChange={setHoleDialogValues}
-                parameterNames={parameterNameOptions}
-                sketches={sketchOptions}
-              />
-            ) : featureDialog === "pattern" ? (
-              <PatternFeatureForm onPattern={submitPattern} />
-            ) : featureDialog === "patternPath" ? (
-              <PatternPathFeatureForm
-                onPatternPath={submitPatternPath}
-                sketches={sketchOptions}
-              />
-            ) : featureDialog === "mirror" ? (
-              <MirrorFeatureForm
-                datumPlanes={datumPlaneOptions}
-                onMirror={submitMirror}
-              />
-            ) : featureDialog === "boolean" ? (
-              <BooleanFeatureForm
-                bodies={featureProducedBodies}
-                onBoolean={submitBoolean}
-              />
-            ) : featureDialog === "moveBody" ? (
-              <MoveBodyFeatureForm onMoveBody={submitMoveBody} />
-            ) : isPrimitiveKind(featureDialog) ? (
-              <PrimitiveFeatureForm
-                key={featureDialog}
-                kind={featureDialog}
-                onPrimitive={submitPrimitive}
-              />
-            ) : featureDialog === "duplicate" ? (
-              <DuplicateFeatureForm
-                bodies={duplicateBodies}
-                onDuplicate={submitDuplicate}
-                parameterNames={parameterNameOptions}
-              />
-            ) : featureDialog === "curve" ? (
-              <CurveFeatureForm onCreateCurve={submitCurve} />
-            ) : (
-              <DatumFeatureForm
-                onCreateDatum={(payload) => {
-                  const outcome = handleCreateDatum(payload);
-                  setFeatureOutcome(outcome);
-                  if (outcome.ok) setFeatureDialog(null);
-                }}
-              />
-            )}
-            {featureOutcome !== null && !featureOutcome.ok ? (
-              <div
-                className="text-destructive border-destructive/40 rounded-sm border px-2 py-1.5 text-xs leading-4"
-                data-testid="feature-form-error"
-                role="alert"
-              >
-                {`${featureOutcome.code}: ${featureOutcome.message}`}
-              </div>
-            ) : null}
-          </DialogContent>
-        </Dialog>
+          onHoleValuesChange={setHoleDialogValues}
+          onSubmit={(submission) => {
+            submitFeatureForm(() =>
+              runFeatureDialogSubmission(engine, submission),
+            );
+          }}
+          outcome={featureOutcome}
+          parameterNames={parameterNameOptions}
+          sheets={sheetOptions}
+          sketches={sketchOptions}
+        />
       ) : null}
       {/* The Phase 44 body rename dialog: mount-if-open, the feature
-          dialog's SSR discipline verbatim. */}
+          dialog's SSR discipline verbatim. The rename submission stays
+          explicit HERE (not the shared submit factory): a success closes
+          the RENAME dialog and clears the outcome region. */}
       {renameBody !== null ? (
-        <Dialog
-          onOpenChange={(open) => {
-            if (!open) {
+        <BodyRenameDialogHost
+          body={renameBody}
+          onClose={() => {
+            setRenameBodyId(null);
+            setFeatureOutcome(null);
+          }}
+          onRename={(name) => {
+            const outcome = handleBodyRename(renameBody.id, name);
+            setFeatureOutcome(outcome);
+            if (outcome.ok) {
               setRenameBodyId(null);
               setFeatureOutcome(null);
             }
           }}
-          open
-        >
-          <DialogContent
-            className="sm:max-w-sm"
-            data-testid="body-rename-dialog"
-          >
-            <DialogHeader>
-              <DialogTitle>
-                {CAD_FEATURE_FORM_LABELS.renameBodyTitle}
-              </DialogTitle>
-            </DialogHeader>
-            <BodyRenameForm
-              currentName={renameBody.name}
-              onRename={(name) => {
-                const outcome = handleBodyRename(renameBody.id, name);
-                setFeatureOutcome(outcome);
-                if (outcome.ok) {
-                  setRenameBodyId(null);
-                  setFeatureOutcome(null);
-                }
-              }}
-            />
-            {featureOutcome !== null && !featureOutcome.ok ? (
-              <div
-                className="text-destructive border-destructive/40 rounded-sm border px-2 py-1.5 text-xs leading-4"
-                data-testid="feature-form-error"
-                role="alert"
-              >
-                {`${featureOutcome.code}: ${featureOutcome.message}`}
-              </div>
-            ) : null}
-          </DialogContent>
-        </Dialog>
+          outcome={featureOutcome}
+        />
       ) : null}
     </div>
   );

@@ -267,7 +267,7 @@ export function PerfFixturePage(): ReactElement {
           Phase 29 Performance Fixture (real pipeline)
         </h1>
         <p className="text-muted-foreground text-sm">
-          Real Manifold worker → plate chain → projection → deterministic CAD
+          Real SpringRep worker → plate chain → projection → deterministic CAD
           scene, measured: worker/WASM startup, per-operation round trips,
           tessellation transfer, projection, graph invalidation, parameter
           update settle, and React commit work. Results publish as JSON on this

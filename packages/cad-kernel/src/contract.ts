@@ -1067,6 +1067,19 @@ export interface HelixSpineInput {
  *   section-perpendicular profiles — a provably different solid (the
  *   meridian profile is never perpendicular to the tangent) — so the
  *   ruled-station route is the honest exactness. `helix: true`.
+ * - SpringRep: the exact screw solid — the engine's screw sweep carries
+ *   the transported profile natively, so the volume is the closed form
+ *   above EXACTLY (exact B-rep, no station band) with exact untapered
+ *   bounds. The refusals are engine-native: OVERLAPPING turns decline
+ *   `kernel/helix-turn-overlap` (the wrapper refuses a screw whose coils
+ *   meet — the fake kernel's subset discipline), and an axis-TOUCHING
+ *   profile declines `kernel/profile-axis-crossing` (the wrapper's screw
+ *   battery refuses the reaching class; the per-kernel narrowing of the
+ *   contract's touching-legal rule is declared through the suite's
+ *   `helix.axisTouchingBuilds: false` registration hint, and the refusal
+ *   surfaces the engine's message verbatim). A tapered helix spine
+ *   declines `kernel/unsupported-operation` — taper support rides the
+ *   `extrudeTaper` flag, false here. `helix: true`.
  * - Fake: the analytic screw solid — EXACT volume (the closed form
  *   above), EXACT membership (the inverse-screw branch test), exact
  *   untapered bounds, tapered bounds at the station resolution, and a

@@ -1,7 +1,7 @@
 /**
  * The reusable-component preview page (Phase 32): one parametric CAD
- * component rendered live by the real Manifold kernel in the module
- * worker — built through `@slopcad/cad-components`' public surfaces only
+ * component rendered live by the real default kernel (SpringRep) in the
+ * module worker — built through `@slopcad/cad-components`' public surfaces only
  * (the serialized definition, the context kernel, the analytic fixtures)
  * — with its parameter panel wired through the SAME public parameter
  * mechanism the workbench speaks: the component's descriptors become a
@@ -441,7 +441,7 @@ export function ComponentPreviewPage({
             </div>
           </div>
           <p className="text-muted-foreground text-xs">
-            Real Manifold kernel in a module worker. The build rides the same
+            Real SpringRep kernel in a module worker. The build rides the same
             `solid.*` operation vocabulary as the workbench. Volume is the
             kernel&apos;s divergence-theorem measurement; the analytic value is
             the component&apos;s closed-form fixture at the current parameters.

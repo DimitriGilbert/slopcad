@@ -1,6 +1,6 @@
 /**
  * The Phase 15.1/15.2/15.3/15.4 `/ui-viewport` fixture: the plate render
- * pipeline (the same Manifold worker session as `/render` and
+ * pipeline (the same default-kernel worker session as `/render` and
  * `/workbench`) drawn through the `@slopcad/ui` `CadViewport` component
  * instead of hand-wired scene plumbing, with the `CadToolbar` component
  * mounted above it, the `CadModelTree` mounted beside it, and the

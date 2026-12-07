@@ -2,7 +2,8 @@
  * The `/worker` fixture's parametric scene (Phase 10): a plate with one
  * through bore — the Phase 1.6 spike scene, rebuilt as wire-protocol worker
  * operations instead of direct kernel calls, so every value the fixture
- * displays is computed by the REAL Manifold kernel inside the REAL worker.
+ * displays is computed by the REAL kernel (the session's backend — the
+ * SpringRep default) inside the REAL worker.
  *
  * The scene exercises the worker operation matrix the plan's phase gate
  * demands of a browser round trip: a primitive (`solid.createBox`,

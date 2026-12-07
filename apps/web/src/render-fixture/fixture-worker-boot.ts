@@ -22,8 +22,19 @@ export function bootFixtureWorker(backend: FixtureSessionBackend): Worker {
         new URL("../worker-fixture/occt-worker-entry.ts", import.meta.url),
         { type: "module" },
       )
-    : new Worker(
-        new URL("../worker-fixture/manifold-worker-entry.ts", import.meta.url),
-        { type: "module" },
-      );
+    : backend === "springrep"
+      ? new Worker(
+          new URL(
+            "../worker-fixture/springrep-worker-entry.ts",
+            import.meta.url,
+          ),
+          { type: "module" },
+        )
+      : new Worker(
+          new URL(
+            "../worker-fixture/manifold-worker-entry.ts",
+            import.meta.url,
+          ),
+          { type: "module" },
+        );
 }

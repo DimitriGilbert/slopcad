@@ -45,7 +45,7 @@ via `playwright test --list`):
 ```bash
 pnpm test:e2e        # smoke (11)                         [deprecated]
 pnpm test:render     # render + workbench fixtures (103, byte-stable)
-pnpm test:worker     # the Manifold and OCCT worker fixtures (5)
+pnpm test:worker     # the SpringRep (default) and OCCT worker fixtures (5)
 pnpm test:perf       # performance budgets (2 tests over 24 recorded budgets)
 pnpm test:docs       # the /docs documentation application (14)
 pnpm test:workbench  # the complete workbench suite (53)

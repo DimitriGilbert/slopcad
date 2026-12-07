@@ -419,13 +419,16 @@ export function faceAnchorSurface(
 }
 
 /**
- * The worker backend a fixture session boots. The default (and the boot
- * every established fixture and baseline pins) is the Manifold kernel; the
- * OCCT option exists for compositions whose feature vocabulary needs the
- * BREP-exact kernels — sweep and loft (Phase 38) are honest declines on
- * Manifold, so the sweep-capable complete-workbench route boots OCCT.
+ * The worker backend a fixture session boots. The default (Phase 3 of the
+ * SpringRep integration plan) is the SpringRep exact B-rep kernel — the
+ * session default its booted worker entry hosts (see `./session-backend`
+ * for the pinned declarations). The OCCT option exists for compositions
+ * whose feature vocabulary needs the surface-op family or BREP/IGES
+ * exchange SpringRep honestly declines, and the Manifold option stays for
+ * the established fixtures and baselines that pin it explicitly
+ * (byte-determinism).
  */
-export type FixtureSessionBackend = "manifold" | "occt";
+export type FixtureSessionBackend = "springrep" | "manifold" | "occt";
 
 /**
  * The feature-backed scene kinds a dispatch can carry a verdict for. The
@@ -524,8 +527,10 @@ function sceneDispatchFailure(
 /** Options of {@link bootRenderFixtureSession}. */
 export interface BootRenderFixtureSessionOptions {
   /**
-   * The worker backend to boot; the default `"manifold"` is the
-   * boot state every established baseline pins (byte-determinism).
+   * The worker backend to boot; the default `"springrep"` is the session
+   * boot of the Phase 3 default flip (see `./session-backend`). The
+   * established fixtures and baselines that pin Manifold pass
+   * `"manifold"` explicitly, so their byte-determinism does not move.
    */
   readonly backend?: FixtureSessionBackend;
   /**
@@ -569,7 +574,7 @@ export function bootRenderFixtureSession(
   // string literals per branch — the bundler statically rewrites exactly
   // that form into its worker chunks, so a variable indirection would
   // silently break the worker emission.
-  const backend = options.backend ?? "manifold";
+  const backend = options.backend ?? "springrep";
   const boot = bootWorkerChannel(
     options.workerFactory !== undefined
       ? options.workerFactory()

@@ -18,7 +18,10 @@ test.use({ viewport: { width: 1600, height: 900 } });
  * the workbench drafts (a tapered extrusion), ribs, scales, thickens, and
  * splits a body end-to-end on the OCCT route, the settled volumes land on
  * the analytically derived values, parameter edits re-drive regeneration,
- * and the default Manifold route settles thicken's honest decline.
+ * and the default SpringRep route thickens the rod to the same exact
+ * closed shell (the mesh-kernel decline this route once pinned lives in
+ * the kernel contract suites' decline branches; no pinned Manifold
+ * workbench route exists to carry it in the fleet).
  *
  * Anchors (derived, mm³):
  *
@@ -31,12 +34,13 @@ test.use({ viewport: { width: 1600, height: 900 } });
  * - SCALE: ×2 scales the rod's volume by exactly 8.
  * - THICKEN: 1 mm walls hollow the rod into `90π − 32π` (the inward
  *   offset of every face: the r = 2 cavity between the z = 1 and z = 9
- *   caps — the closed hollow's exact volume).
+ *   caps — the closed hollow's exact volume, SpringRep's `edit::shell`
+ *   closed hollow included).
  * - SPLIT: the z = 5 datum plane keeps exactly half the rod, 45π.
  */
 
 const OCCT_ROOT = "workbench-complete-occt-root";
-const MANIFOLD_ROOT = "workbench-complete-root";
+const DEFAULT_ROOT = "workbench-complete-root";
 const SKETCH = "#sketch-root";
 const SAVE_BUTTON = '[data-testid="sketch-save"]';
 const EXTRUDE_BUTTON = '[data-testid="sketch-extrude"]';
@@ -85,7 +89,7 @@ async function clickCanvasPoint(
 
 /** The route's root element id (the two routes boot different backends). */
 function pageRoot(page: Page): string {
-  return page.url().includes("occt") ? `#${OCCT_ROOT}` : `#${MANIFOLD_ROOT}`;
+  return page.url().includes("occt") ? `#${OCCT_ROOT}` : `#${DEFAULT_ROOT}`;
 }
 
 /** Enters sketch mode from the model workspace. */
@@ -121,7 +125,7 @@ test("draft: a saved circle extrudes with a 5° taper to the frustum", async ({
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   await enterSketchMode(page);
@@ -162,7 +166,7 @@ test("rib: a cross-section sketch unions into the rod and re-drives", async ({
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -207,7 +211,7 @@ test("scale: the rod scales by exactly 8 at factor 2 and re-drives to 27", async
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -239,7 +243,7 @@ test("thicken: the rod hollows into the exact closed shell and re-drives", async
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -275,7 +279,7 @@ test("thicken: the rod hollows into the exact closed shell and re-drives", async
 
 test("split: the z = 5 datum plane keeps half the rod", async ({ page }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
   await drawRod(page);
 
@@ -314,22 +318,42 @@ test("split: the z = 5 datum plane keeps half the rod", async ({ page }) => {
   expect(volumeNear(flipped, SPLIT_VOLUME)).toBe(true);
 });
 
-test("thicken on the default Manifold workbench declines honestly", async ({
+test("thicken on the default SpringRep workbench hollows to the exact shell", async ({
   page,
 }) => {
   test.setTimeout(150_000);
   await page.goto("/workbench-complete");
-  await waitForSettledScene(page, MANIFOLD_ROOT);
+  await waitForSettledScene(page, DEFAULT_ROOT);
 
   await enterSketchMode(page);
   await page.locator('[data-sketch-tool-id="circle"]').click();
   await clickCanvasPoint(page, 0, 0);
   await clickCanvasPoint(page, 3, 0);
   await page.locator(EXTRUDE_BUTTON).click();
-  const rodVolume = await waitForSettledScene(page, MANIFOLD_ROOT);
+  await expect(page.locator(pageRoot(page))).toHaveAttribute(
+    "data-scene-kind",
+    "extrude",
+  );
+  await waitForSettledScene(page, DEFAULT_ROOT);
 
-  await page.locator(THICKEN_BUTTON).click();
+  // The thicken verb sits inside the toolbar's folded Modify family
+  // flyout, so the dialog opens through the command menu (the session
+  // harness's access path for the same form).
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.locator(pageRoot(page))).toHaveAttribute(
+    "data-command-menu-open",
+    "true",
+  );
+  await page.locator('[data-cad-command-id="thicken"]').click();
+  await expect(page.locator(pageRoot(page))).toHaveAttribute(
+    "data-command-menu-open",
+    "false",
+  );
   await expect(page.locator(DIALOG)).toBeVisible();
+  // The OCCT route's journey pins 1 mm walls — the docblock's analytic
+  // band; the same value here keeps the two routes' anchors identical.
+  await page.getByLabel("Wall thickness (mm)").fill("1");
+  const before = await dispatchedCount(page, DEFAULT_ROOT);
   await page.locator(DIALOG).getByRole("button", { name: "Create" }).click();
   await expect(page.locator(DIALOG)).toBeHidden();
   await expect(page.locator(pageRoot(page))).toHaveAttribute(
@@ -337,15 +361,26 @@ test("thicken on the default Manifold workbench declines honestly", async ({
     "thicken",
   );
 
-  // The structured decline lands on the error surface; the pixels stay
-  // the last honest scene (the extruded rod — no fabricated hollow from
-  // a kernel that cannot build one).
-  await expect(page.locator("#workbench-complete-error")).toContainText(
-    "kernel/unsupported-operation",
-    { timeout: 30_000 },
+  // The default kernel BUILDS the feature: SpringRep's closed hollow
+  // (`edit::shell` with no open faces) settles at the exact analytic
+  // volume the OCCT route pins.
+  const volume = Number(
+    await waitForSettledScene(page, DEFAULT_ROOT, { afterDispatch: before }),
   );
-  const stalled = await page
-    .locator(pageRoot(page))
-    .getAttribute("data-cad-rendered-volume");
-  expect(stalled).toBe(rodVolume);
+  expect(
+    volumeNear(volume, THICKEN_VOLUME),
+    `hollowed ${volume} vs analytic ${String(THICKEN_VOLUME)}`,
+  ).toBe(true);
+
+  // No decline anywhere: the error surface stays empty and the thicken's
+  // timeline chip reads valid.
+  await expect(page.locator("#workbench-complete-error")).toHaveText("");
+  const timeline = JSON.parse(
+    (await page
+      .locator(pageRoot(page))
+      .getAttribute("data-feature-timeline")) ?? "{}",
+  ) as { entries: { kind: string; status: string }[] };
+  expect(
+    timeline.entries.find((entry) => entry.kind === "thicken")?.status,
+  ).toBe("valid");
 });

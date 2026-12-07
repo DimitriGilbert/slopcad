@@ -125,8 +125,14 @@ export async function openComplete(
   page: Page,
   rootId: string = COMPLETE_ROOT,
 ): Promise<string> {
+  // One route, three kernels: the OCCT root is the `?kernel=occt` boot of
+  // /workbench-complete (the retired /workbench-complete-occt route's pin,
+  // carried by the page's kernel-keyed root id — see
+  // CompleteWorkbenchPage's remount law).
   await page.goto(
-    rootId === OCCT_ROOT ? "/workbench-complete-occt" : "/workbench-complete",
+    rootId === OCCT_ROOT
+      ? "/workbench-complete?kernel=occt"
+      : "/workbench-complete",
   );
   await dismissHint(page, rootId);
   return waitForSettledScene(page, rootId);

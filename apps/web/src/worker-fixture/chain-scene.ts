@@ -6,9 +6,9 @@
  *
  * ## Kernel reality (the integration decision, disclosed)
  *
- * The chain needs a fillet; the workbench session's Manifold kernel has no
- * fillet (`fillet: false` — every `fillet` call answers the structured
- * `kernel/unsupported-operation`). Mixed-kernel-per-feature is NOT a
+ * The chain needs a fillet; the mesh kernel has no
+ * fillet (`fillet: false` on Manifold — every `fillet` call answers the
+ * structured `kernel/unsupported-operation`). Mixed-kernel-per-feature is NOT a
  * capability anywhere in the architecture: a fixture session boots exactly
  * ONE worker (`bootRenderFixtureSession`), the worker server hosts exactly
  * ONE kernel (`createWorkerServer({ kernel })`), and the kernel feature

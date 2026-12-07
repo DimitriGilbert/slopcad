@@ -86,7 +86,7 @@ test("boolean: a plate-with-hole subtracts the tool cylinder at the analytic vol
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // The plate: a 60×40 rectangle from the origin, extruded 10 mm.
@@ -139,7 +139,7 @@ test("boolean: the union of two touching plates sums the analytic volume", async
   page,
 }) => {
   test.setTimeout(150_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // Two side-by-side 30×40 plates, each extruded 10 mm: the union is the

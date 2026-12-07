@@ -10,18 +10,21 @@ import { SKETCH_CANVAS } from "../src/cad-workbench/sketch-editor";
  * workbench creates a SWEPT body and a LOFTED body end-to-end, parameter
  * edits re-drive regeneration, and undo/redo round-trips the features.
  *
- * Two compositions, one engine:
+ * Two compositions, two engines:
  *
- *  - `/workbench-complete-occt` — the sweep-capable route: the REAL OCCT
+ *  - `/workbench-complete?kernel=occt` — the OCCT-pinned route: the REAL OCCT
  *    kernel executes `solid.sweep`/`solid.loft` in the worker, and the
  *    settled volumes land on the analytic values (square profile 20×20
  *    along a 40 mm spine → 16000 mm³; square ±10 → square ±5 lofted over
  *    20 mm → the Simpson-exact 1400·h/6 = 4666.667 mm³; a station edit to
  *    50 re-drives to 11666.667 mm³).
- *  - `/workbench-complete` — the default Manifold route: the SAME sweep
- *    authoring commits the feature, and the scene settles its honest
- *    decline — the structured `kernel/unsupported-operation` on the error
- *    surface, pixels unchanged. Capability honesty is user-visible.
+ *  - `/workbench-complete` — the default route, the SpringRep kernel since
+ *    it became the workbench default: the SAME sweep authoring COMMITS —
+ *    SpringRep's exact B-rep builds the feature and the settled volume
+ *    lands on the analytic value exactly as the OCCT route's does. (The
+ *    mesh-kernel honest-decline coverage this route once pinned lives in
+ *    the kernel contract suites' decline branches; no pinned Manifold
+ *    workbench route exists to carry it in the fleet.)
  *
  * The authoring journey: sketch a profile, Save (a standalone sketch
  * record), sketch the path, Save, then pick both sketches in the sweep
@@ -30,7 +33,7 @@ import { SKETCH_CANVAS } from "../src/cad-workbench/sketch-editor";
  */
 
 const OCCT_ROOT = "workbench-complete-occt-root";
-const MANIFOLD_ROOT = "workbench-complete-root";
+const DEFAULT_ROOT = "workbench-complete-root";
 const SKETCH = "#sketch-root";
 const SAVE_BUTTON = '[data-testid="sketch-save"]';
 const SWEEP_BUTTON = '[data-testid="complete-sweep"]';
@@ -119,7 +122,7 @@ async function saveSketch(page: Page): Promise<void> {
 
 /** The route's root element id (the two routes boot different backends). */
 function pageRoot(page: Page): string {
-  return page.url().includes("occt") ? `#${OCCT_ROOT}` : `#${MANIFOLD_ROOT}`;
+  return page.url().includes("occt") ? `#${OCCT_ROOT}` : `#${DEFAULT_ROOT}`;
 }
 
 /** Enters sketch mode from the model workspace. */
@@ -157,7 +160,7 @@ function volumeNear(value: number, expected: number): boolean {
 test("sweep: two saved sketches sweep into the analytic tube on OCCT", async ({
   page,
 }) => {
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // Sketch 1: the profile.
@@ -220,7 +223,7 @@ test("loft: ordered sections loft to the Simpson volume and a station edit re-dr
   page,
 }) => {
   test.setTimeout(90_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // Two saved section sketches: ±10 and ±5 squares.
@@ -269,71 +272,50 @@ test("loft: ordered sections loft to the Simpson volume and a station edit re-dr
   await saveArtifact("workbench-loft-occt.png", await page.screenshot());
 });
 
-test("sweep on the default Manifold workbench commits and declines honestly", async ({
+test("sweep on the default SpringRep workbench commits to the analytic tube", async ({
   page,
 }) => {
   await page.goto("/workbench-complete");
-  await waitForSettledScene(page, MANIFOLD_ROOT);
-  const plateVolume = await waitForSettledScene(page, MANIFOLD_ROOT);
+  await waitForSettledScene(page, DEFAULT_ROOT);
 
-  // The same authoring journey: profile, save; path, save; sweep form.
+  // The same authoring journey the OCCT route walks: profile, save; path,
+  // save; sweep form.
   await enterSketchMode(page);
   await drawProfileSquare(page);
   await saveSketch(page);
   await enterSketchMode(page);
   await drawPathSpine(page);
   await saveSketch(page);
+  const beforeSweep = await dispatchedCount(page, DEFAULT_ROOT);
   await runSweepDialog(page, "sketch 1", "sketch 2");
   await expect(page.locator(pageRoot(page))).toHaveAttribute(
     "data-scene-kind",
     "sweep",
   );
 
-  // The structured decline lands on the error surface; the pixels stay the
-  // last honest scene (no fabricated swept body from a kernel that cannot
-  // build one).
-  await expect(page.locator("#workbench-complete-error")).toContainText(
-    "kernel/unsupported-operation",
-    { timeout: 30_000 },
-  );
-  const stalled = await page
-    .locator(pageRoot(page))
-    .getAttribute("data-cad-rendered-volume");
-  expect(stalled).toBe(plateVolume);
+  // The default kernel BUILDS the feature: the scene settles at the
+  // analytic tube's volume — SpringRep's exact transported profile pins
+  // the same value the OCCT route does.
+  const volume = await waitForSettledScene(page, DEFAULT_ROOT, {
+    afterDispatch: beforeSweep,
+  });
+  expect(
+    volumeNear(Number(volume), SWEEP_VOLUME),
+    `swept ${volume} vs analytic ${String(SWEEP_VOLUME)}`,
+  ).toBe(true);
 
-  // The timeline chip follows the same verdict: the sweep feature reads
-  // Failed with the refusal's own text as its diagnostic — never a Valid
-  // chip beside the error surface that carries the decline.
-  await expect
-    .poll(
-      async () =>
-        JSON.parse(
-          (await page
-            .locator(pageRoot(page))
-            .getAttribute("data-feature-timeline")) ?? "{}",
-        ) as {
-          entries: {
-            kind: string;
-            status: string;
-            diagnostics?: { message: string }[];
-          }[];
-        },
-    )
-    .toEqual(
-      expect.objectContaining({
-        entries: expect.arrayContaining([
-          expect.objectContaining({
-            kind: "sweep",
-            status: "failed",
-            diagnostics: expect.arrayContaining([
-              expect.objectContaining({
-                message: expect.stringContaining(
-                  "kernel/unsupported-operation",
-                ),
-              }),
-            ]),
-          }),
-        ]),
-      }),
-    );
+  // No decline anywhere: the error surface stays empty and the sweep's
+  // timeline chip reads valid with no diagnostics.
+  await expect(page.locator("#workbench-complete-error")).toHaveText("");
+  const timeline = JSON.parse(
+    (await page
+      .locator(pageRoot(page))
+      .getAttribute("data-feature-timeline")) ?? "{}",
+  ) as { entries: { kind: string; status: string }[] };
+  expect(timeline.entries.find((entry) => entry.kind === "sweep")?.status).toBe(
+    "valid",
+  );
+
+  await page.mouse.move(4, 4);
+  await saveArtifact("workbench-sweep-default.png", await page.screenshot());
 });

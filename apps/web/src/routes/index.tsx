@@ -40,7 +40,7 @@ const SURFACES = [
     params: { componentId: "nema17-mount" } as const,
     title: "Components",
     meta: "parametric parts",
-    body: "Reusable parametric parts, rebuilt live by the Manifold kernel with their analytic proofs.",
+    body: "Reusable parametric parts, rebuilt live by the exact B-rep SpringRep kernel — fillets, shells, and persistent names, proven to 1e-7 mm — with their analytic proofs.",
   },
   {
     to: "/docs",
@@ -93,6 +93,7 @@ function HomeComponent() {
             <div className="mt-7 flex flex-wrap items-center gap-(--gap)">
               <Link
                 className="inline-flex h-8 items-center rounded-sm bg-primary px-3 text-ui font-medium text-primary-foreground transition-colors duration-(--dur-state) ease-(--ease-instrument) hover:bg-primary/85 focus-instrument"
+                search={{ kernel: "springrep" }}
                 to="/workbench-complete"
               >
                 Open the workbench
@@ -124,7 +125,7 @@ function HomeComponent() {
                   <span>{`api: ${apiState}`}</span>
                 </dd>
               </div>
-              <Readout label="kernels">4</Readout>
+              <Readout label="kernels">5</Readout>
               <Readout label="exchange">6 formats</Readout>
               <Readout label="history">native only</Readout>
             </dl>

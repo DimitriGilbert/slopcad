@@ -1802,6 +1802,69 @@
         "surface",
         "occt"
       ]
+    },
+    {
+      "id": "kernel-springrep",
+      "phase": 0,
+      "capability": "Kernel switching (the route merge): boot SpringRep, the exact B-rep default — the status-row selector and the palette's Kernel rows run the same remount-law switch, the ?kernel= search param carrying the boot",
+      "route": "/workbench-complete",
+      "kind": "command",
+      "target": "kernel-springrep",
+      "keywords": [
+        "kernel",
+        "backend",
+        "geometry",
+        "engine",
+        "springrep",
+        "exact",
+        "brep",
+        "default",
+        "switch",
+        "selector"
+      ]
+    },
+    {
+      "id": "kernel-occt",
+      "phase": 0,
+      "capability": "Kernel switching (the route merge): boot OpenCascade — the surface-op family, intersection curves, IGES/.brep exchange — replacing the retired /workbench-complete-occt route's pin",
+      "route": "/workbench-complete",
+      "kind": "command",
+      "target": "kernel-occt",
+      "keywords": [
+        "kernel",
+        "backend",
+        "geometry",
+        "engine",
+        "opencascade",
+        "occt",
+        "brep",
+        "surface",
+        "intersection",
+        "iges",
+        "exchange",
+        "switch",
+        "selector"
+      ]
+    },
+    {
+      "id": "kernel-manifold",
+      "phase": 0,
+      "capability": "Kernel switching (the route merge): boot Manifold, the mesh kernel — fast, no fillets — the explicitly-pinned fixtures' baseline backend",
+      "route": "/workbench-complete",
+      "kind": "command",
+      "target": "kernel-manifold",
+      "keywords": [
+        "kernel",
+        "backend",
+        "geometry",
+        "engine",
+        "manifold",
+        "mesh",
+        "fast",
+        "baseline",
+        "switch",
+        "selector"
+      ]
     }
   ],
   "declines": [

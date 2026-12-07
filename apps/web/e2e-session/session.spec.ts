@@ -127,7 +127,6 @@ const PLANNED_ROUTES: readonly string[] = [
   "/",
   "/workbench",
   "/workbench-complete",
-  "/workbench-complete-occt",
   "/workbench-chain",
   "/workbench-assembly",
   "/workbench-assembly-motion",
@@ -290,7 +289,11 @@ const CHAIN_FILLETED_VOLUME = (depthMm: number, radiusMm: number): number =>
   CHAIN_HOLED_VOLUME(depthMm) -
   radiusMm * radiusMm * (1 - Math.PI / 4) * depthMm;
 
-/** The OCCT feature anchors (derived in the workbench suite's docblocks). */
+/**
+ * The feature anchors (derived in the workbench suite's docblocks): the
+ * analytic values both kernels land on, plus the OCCT ruled band the
+ * OCCT-pinned route's helix carries.
+ */
 const DEG5 = (5 * Math.PI) / 180;
 const ROD_VOLUME = Math.PI * 9 * 10;
 const DRAFT_TOP_RADIUS = 3 - 10 * Math.tan(DEG5);
@@ -299,7 +302,9 @@ const DRAFT_VOLUME =
 const THICKEN_VOLUME = 90 * Math.PI - 32 * Math.PI;
 const SPLIT_VOLUME = 45 * Math.PI;
 const RULED_BAND = Math.sin(0.1) / 0.1;
-const HELIX_OCCT = 2 * Math.PI * 3 * 3 * 11 * RULED_BAND;
+/** The helix screw anchor: exact, and the OCCT ruled band over it. */
+const HELIX_EXACT = 2 * Math.PI * 3 * 3 * 11;
+const HELIX_OCCT = HELIX_EXACT * RULED_BAND;
 const ISO_THREAD_DEPTH_MM = (5 * Math.sqrt(3)) / 16;
 const GROOVE_CENTROID_OFFSET_MM =
   (ISO_THREAD_DEPTH_MM / 3) * ((2 * (1 / 4) + 7 / 8) / (1 / 4 + 7 / 8));
@@ -1244,14 +1249,14 @@ test("s07 sketch on a face, pad, and the driving-face edit — geometry follows"
   });
 });
 
-test("s08 the default route renders sweep, helix, and thicken on OCCT", async ({
+test("s08 the default route renders sweep, helix, and thicken on SpringRep", async ({
   sessionPage: page,
 }) => {
   await stage("s08 default-route sweep", async () => {
-    // The default `/workbench-complete` route boots OCCT, so the features
-    // Manifold declines render here: the error surface stays empty, the
-    // timeline entry is valid, and the document volume gains the
-    // analytic body beside the boot plate.
+    // The default `/workbench-complete` route boots the SpringRep kernel,
+    // so the features a mesh kernel declines render here: the error
+    // surface stays empty, the timeline entry is valid, and the document
+    // volume gains the analytic body beside the boot plate.
     await openComplete(page);
     await enterSketchMode(page);
     await drawProfileSquare(page);
@@ -1317,7 +1322,10 @@ test("s08b the default route renders the helix", async ({
         afterDispatch: beforeHelix,
       }),
     );
-    const helixDocument = BOOT_PLATE_VOLUME + SWEEP_VOLUME + HELIX_OCCT;
+    // SpringRep's exact helical sweep lands at the screw anchor exactly
+    // (its adapter suite pins this fixture there), so the default route's
+    // document sum rides the EXACT value, not the OCCT ruled band.
+    const helixDocument = BOOT_PLATE_VOLUME + SWEEP_VOLUME + HELIX_EXACT;
     expect(
       Math.abs(helical - helixDocument) / helixDocument,
       `helical ${String(helical)} vs derived ${String(helixDocument)}`,
@@ -1778,11 +1786,69 @@ test("s11c the isometric 4-view series export", async ({
   });
 });
 
+test("s11d the kernel selector: one route, three kernels, the remount law", async ({
+  sessionPage: page,
+}) => {
+  // Three kernel boots in one stage (the OCCT wasm is 23 MB — this is its
+  // first load of the session), each with its own settle: the s11c
+  // multi-wait precedent's explicit bump.
+  test.setTimeout(60_000);
+  await stage("s11d kernel selector", async () => {
+    // The default boot: SpringRep under the default root, the selector
+    // mounted on the status row with all three kernels (the default
+    // first) and the machine surface telling the boot truth.
+    await openComplete(page);
+    await expect(page.locator(COMPLETE)).toHaveAttribute(
+      "data-kernel",
+      "springrep",
+    );
+    const selector = page.locator('[data-testid="kernel-selector"]');
+    await expect(selector).toBeVisible();
+    await expect(selector).toHaveAttribute("role", "radiogroup");
+    for (const kernel of ["springrep", "occt", "manifold"]) {
+      await expect(
+        page.locator(`[data-testid="kernel-option-${kernel}"]`),
+      ).toBeAttached();
+    }
+    await expect(
+      page.locator('[data-testid="kernel-option-springrep"] input'),
+    ).toBeChecked();
+    cover("kernel-springrep");
+
+    // The selector switch to OCCT: the REMOUNT LAW — the body unmounts
+    // and re-boots under the OCCT root (every locator keyed to the
+    // retired /workbench-complete-occt route's root keeps answering),
+    // the document store survives above the key, and the boot plate
+    // re-settles on the new kernel.
+    await page.locator('[data-testid="kernel-option-occt"]').click();
+    await expect(page.locator(OCCT)).toHaveAttribute("data-kernel", "occt");
+    await waitForRootSettle(page, OCCT_ROOT);
+    cover("kernel-occt");
+
+    // The palette's Kernel rows run the SAME onChange: the Manifold row
+    // re-boots the mesh kernel under the default root, and the URL
+    // carries the boot (replaceState — a reloaded link reboots it).
+    await openCommandMenu(page, OCCT_ROOT);
+    await page.locator('[data-cad-command-id="kernel-manifold"]').click();
+    await expect(page.locator(COMPLETE)).toHaveAttribute(
+      "data-kernel",
+      "manifold",
+    );
+    await waitForRootSettle(page, COMPLETE_ROOT);
+    await expect(page).toHaveURL(/\/workbench-complete\?kernel=manifold$/);
+    cover("kernel-manifold");
+  });
+});
+
 test("s12 OCCT sweep and loft land on the analytic volumes", async ({
   sessionPage: page,
 }) => {
   await stage("s12 occt sweep + loft", async () => {
-    walk("/workbench-complete-occt");
+    // The OCCT stages walk the SAME /workbench-complete route — the boot
+    // is the `?kernel=occt` search param (openComplete's OCCT_ROOT path);
+    // the retired /workbench-complete-occt route pinned the same kernel
+    // through its own root, which the param boot still keys to.
+    walk("/workbench-complete");
 
     // SWEEP: profile + path sketches → the analytic tube, then the
     // undo/redo round trip (the sweep suite's journey).

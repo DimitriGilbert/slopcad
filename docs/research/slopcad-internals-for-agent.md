@@ -113,8 +113,9 @@ run(): void }` — `packages/ui/src/components/cad/cad-command-menu.tsx:88-103`.
 
 - Packages: `packages/cad-core` (immutable document, commands, parameters, expressions,
   diagnostics, assemblies), `packages/cad-react` (store + hooks), `packages/cad-kernel`
-  (kernel contract + feature-executor bridge) with backends `packages/cad-kernel-manifold`
-  (default WebGL-era kernel) and `packages/cad-kernel-occt` (BREP, `/workbench-complete-occt`),
+  (kernel contract + feature-executor bridge) with backends `packages/cad-kernel-springrep`
+  (the default exact B-rep kernel), `packages/cad-kernel-manifold` (mesh), and
+  `packages/cad-kernel-occt` (BREP, `/workbench-complete?kernel=occt`),
   plus `cad-sketch`, `cad-io`, `cad-jscad`, `cad-jsx`, `cad-r3f`, `cad-react`, `cad-components`.
 - State: NOT zustand. `CadStore` (`packages/cad-react/src/store.ts`) is a custom, React-free
   hub over immutable domain values with per-concern pub/sub (`document`, `parameters`,

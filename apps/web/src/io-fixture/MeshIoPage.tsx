@@ -261,12 +261,16 @@ export function MeshIoPage(): ReactElement {
   /**
    * Boots the OCCT worker on the FIRST STEP or BREP exchange — the ~22 MB
    * kernel is not paid by pages that never use it — and reuses it
-   * afterwards for both formats. The worker entry buffers requests that
-   * race its WASM boot, so no readiness handshake is needed. The
-   * crash-settling boot (Phase 35 hardening) settles in-flight requests
-   * if the thread ever dies; a crashed channel is forgotten so the next
-   * exchange boots a fresh worker, and the failure surfaces through the
-   * import error state.
+   * afterwards for both formats. The pin is DELIBERATE and
+   * capability-driven, not a default claim: the default kernel is
+   * SpringRep (the sessions and the workbench boot it), but this import
+   * surface serves STEP AND BREP AND IGES exchange, and the BREP/IGES
+   * formats exist only on OCCT (SpringRep is STEP-only). The worker entry
+   * buffers requests that race its WASM boot, so no readiness handshake
+   * is needed. The crash-settling boot (Phase 35 hardening) settles
+   * in-flight requests if the thread ever dies; a crashed channel is
+   * forgotten so the next exchange boots a fresh worker, and the failure
+   * surfaces through the import error state.
    */
   const bootOcctWorker = (): WorkerClient => {
     const existing = occtWorkerRef.current;

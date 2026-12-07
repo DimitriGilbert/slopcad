@@ -12,9 +12,9 @@ import { SKETCH_CANVAS } from "../src/cad-workbench/sketch-editor";
  * a parameter edit re-drives regeneration, and undo/redo round-trips the
  * features.
  *
- * One route, the sweep spec's discipline:
+ * Two routes, the sweep spec's discipline:
  *
- *  - `/workbench-complete-occt` — the helix-capable route: the REAL OCCT
+ *  - `/workbench-complete?kernel=occt` — the helix-capable route: the REAL OCCT
  *    kernel executes `solid.helixSweep` (and the thread composition:
  *    helixSweep + subtract) in the worker. The analytic anchors (derived
  *    in `helix-geometry.ts` and pinned in the OCCT unit suite):
@@ -34,14 +34,18 @@ import { SKETCH_CANVAS } from "../src/cad-workbench/sketch-editor";
  *      settled volume sits inside the derived containment band
  *      [rod − tool, rod − 0.83·tool].
  *
- *  - `/workbench-complete` — the default Manifold route: the SAME helix
- *    authoring commits the feature, and the scene settles its honest
- *    decline — the structured `kernel/unsupported-operation` on the error
- *    surface, pixels unchanged. Capability honesty is user-visible.
+ *  - `/workbench-complete` — the default route, the SpringRep kernel since
+ *    it became the workbench default: the SAME helix authoring COMMITS —
+ *    SpringRep's exact helical sweep lands at the derived screw anchor
+ *    exactly (its adapter suite pins the same fixture at 198π), so the
+ *    settled volume is judged against the EXACT value, not the ruled band.
+ *    (The mesh-kernel honest-decline coverage this route once pinned lives
+ *    in the kernel contract suites' decline branches; no pinned Manifold
+ *    workbench route exists to carry it in the fleet.)
  */
 
 const OCCT_ROOT = "workbench-complete-occt-root";
-const MANIFOLD_ROOT = "workbench-complete-root";
+const DEFAULT_ROOT = "workbench-complete-root";
 const SKETCH = "#sketch-root";
 const SAVE_BUTTON = '[data-testid="sketch-save"]';
 const EXTRUDE_BUTTON = '[data-testid="sketch-extrude"]';
@@ -107,7 +111,7 @@ async function clickCanvasPoint(
 
 /** The route's root element id (the two routes boot different backends). */
 function pageRoot(page: Page): string {
-  return page.url().includes("occt") ? `#${OCCT_ROOT}` : `#${MANIFOLD_ROOT}`;
+  return page.url().includes("occt") ? `#${OCCT_ROOT}` : `#${DEFAULT_ROOT}`;
 }
 
 /** Enters sketch mode from the model workspace. */
@@ -129,7 +133,7 @@ test("helix: a saved meridian sketch sweeps to the derived screw volume", async 
   page,
 }) => {
   test.setTimeout(90_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // Sketch 1: the meridian rectangle — sketch (x, y) are the helix's
@@ -189,7 +193,7 @@ test("thread: an extruded M6 rod threads inside the derived containment band", a
   page,
 }) => {
   test.setTimeout(120_000);
-  await page.goto("/workbench-complete-occt");
+  await page.goto("/workbench-complete?kernel=occt");
   await waitForSettledScene(page, OCCT_ROOT);
 
   // The rod: a ⌀6 circle (radius 3 at the origin) extruded 10 mm — the
@@ -269,21 +273,40 @@ test("thread: an extruded M6 rod threads inside the derived containment band", a
   expect(redone.entries.map((entry) => entry.kind)).toContain("thread");
 });
 
-test("helix on the default Manifold workbench commits and declines honestly", async ({
+test("helix on the default SpringRep workbench commits to the screw volume", async ({
   page,
 }) => {
   await page.goto("/workbench-complete");
-  await waitForSettledScene(page, MANIFOLD_ROOT);
-  const plateVolume = await waitForSettledScene(page, MANIFOLD_ROOT);
+  await waitForSettledScene(page, DEFAULT_ROOT);
 
-  // The same authoring journey: meridian sketch, save, helix form with
-  // its defaults.
+  // The same authoring journey the OCCT route walks: meridian sketch,
+  // save, helix form with its defaults. The helix verb sits inside the
+  // toolbar's folded Create family flyout, so the dialog opens through
+  // the command menu (the session harness's access path for the same
+  // form); the menu's >= 2-sketch gate needs a throwaway second sketch
+  // saved after the meridian, which leaves the meridian as the pool's
+  // first sketch — the helix form's default pick.
   await enterSketchMode(page);
   await page.locator('[data-sketch-tool-id="rectangle"]').click();
   await clickCanvasPoint(page, 0, -0.75);
   await clickCanvasPoint(page, 2, 0.75);
   await saveSketch(page);
-  await page.locator(HELIX_BUTTON).click();
+  await enterSketchMode(page);
+  await page.locator('[data-sketch-tool-id="rectangle"]').click();
+  await clickCanvasPoint(page, 20, 20);
+  await clickCanvasPoint(page, 25, 25);
+  await saveSketch(page);
+  const before = await dispatchedCount(page, DEFAULT_ROOT);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.locator(pageRoot(page))).toHaveAttribute(
+    "data-command-menu-open",
+    "true",
+  );
+  await page.locator('[data-cad-command-id="helix"]').click();
+  await expect(page.locator(pageRoot(page))).toHaveAttribute(
+    "data-command-menu-open",
+    "false",
+  );
   await expect(page.locator(DIALOG)).toBeVisible();
   await page.locator(DIALOG).getByRole("button", { name: "Create" }).click();
   await expect(page.locator(DIALOG)).toBeHidden();
@@ -292,50 +315,27 @@ test("helix on the default Manifold workbench commits and declines honestly", as
     "helix",
   );
 
-  // The structured decline lands on the error surface; the pixels stay
-  // the last honest scene (no fabricated helical body from a kernel that
-  // cannot build one).
-  await expect(page.locator("#workbench-complete-error")).toContainText(
-    "kernel/unsupported-operation",
-    { timeout: 30_000 },
-  );
-  const stalled = await page
-    .locator(pageRoot(page))
-    .getAttribute("data-cad-rendered-volume");
-  expect(stalled).toBe(plateVolume);
+  // The default kernel BUILDS the feature: SpringRep's exact helical
+  // sweep lands at the derived screw anchor exactly (its adapter suite
+  // pins this same fixture at 198π), so the settled volume is judged
+  // against the EXACT value — the band carries only display rounding.
+  const volume = await waitForSettledScene(page, DEFAULT_ROOT, {
+    afterDispatch: before,
+  });
+  expect(
+    volumeNear(Number(volume), HELIX_EXACT, 2e-3),
+    `helical ${volume} vs derived ${String(HELIX_EXACT)}`,
+  ).toBe(true);
 
-  // The timeline chip follows the same verdict: the helix feature reads
-  // Failed with the refusal's own text as its diagnostic.
-  await expect
-    .poll(
-      async () =>
-        JSON.parse(
-          (await page
-            .locator(pageRoot(page))
-            .getAttribute("data-feature-timeline")) ?? "{}",
-        ) as {
-          entries: {
-            kind: string;
-            status: string;
-            diagnostics?: { message: string }[];
-          }[];
-        },
-    )
-    .toEqual(
-      expect.objectContaining({
-        entries: expect.arrayContaining([
-          expect.objectContaining({
-            kind: "helix",
-            status: "failed",
-            diagnostics: expect.arrayContaining([
-              expect.objectContaining({
-                message: expect.stringContaining(
-                  "kernel/unsupported-operation",
-                ),
-              }),
-            ]),
-          }),
-        ]),
-      }),
-    );
+  // No decline anywhere: the error surface stays empty and the helix's
+  // timeline chip reads valid.
+  await expect(page.locator("#workbench-complete-error")).toHaveText("");
+  const timeline = JSON.parse(
+    (await page
+      .locator(pageRoot(page))
+      .getAttribute("data-feature-timeline")) ?? "{}",
+  ) as { entries: { kind: string; status: string }[] };
+  expect(timeline.entries.find((entry) => entry.kind === "helix")?.status).toBe(
+    "valid",
+  );
 });

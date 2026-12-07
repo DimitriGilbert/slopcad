@@ -45,6 +45,7 @@
     "@slopcad/cad-kernel": "workspace:*",
     "@slopcad/cad-kernel-manifold": "workspace:*",
     "@slopcad/cad-kernel-occt": "workspace:*",
+    "@slopcad/cad-kernel-springrep": "workspace:*",
     "@slopcad/cad-r3f": "workspace:*",
     "@slopcad/cad-react": "workspace:*",
     "@slopcad/cad-sketch": "workspace:*",

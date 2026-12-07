@@ -18,7 +18,7 @@ import { createRoot } from "react-dom/client";
 // loads, so the standalone wears the site's chrome (the build inlines the
 // compiled CSS — fonts included — into the exported HTML).
 import "../index.css";
-import ManifoldWorker from "../worker-fixture/manifold-worker-entry?worker&inline";
+import SpringrepWorker from "../worker-fixture/springrep-worker-entry?worker&inline";
 import {
   STANDALONE_NATIVE_KEY,
   STANDALONE_ROOT_ID,
@@ -55,12 +55,12 @@ if (container === null) {
 const nativeText = injectedNativeText();
 
 /**
- * The standalone mount's worker: the kernel bundled IIFE and inlined as a
- * blob (see vite.standalone.config.ts) — the only worker form a
- * `file://`-opened single HTML can boot. Module-level, so the factory's
+ * The standalone mount's worker: the default kernel's bundle (SpringRep)
+ * inlined as a blob (see vite.standalone.config.ts) — the only worker form
+ * a `file://`-opened single HTML can boot. Module-level, so the factory's
  * identity is stable across renders (the engine boots exactly once).
  */
-const bootInlineWorker = (): Worker => new ManifoldWorker();
+const bootInlineWorker = (): Worker => new SpringrepWorker();
 
 // No StrictMode (the app's convention): the double-invoked boot effect
 // would boot two kernel workers in development runs of this entry.

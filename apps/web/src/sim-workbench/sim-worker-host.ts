@@ -2,7 +2,8 @@
  * The workbench's sim worker host (Phase 61b, engine upgraded 63c,
  * thermal routed 65c): boots
  * the sim worker on demand — the OCCT boot's pattern from the workbench
- * page (`bootOcctWorker` in `CompleteWorkbenchPage.tsx`) applied to the
+ * page (`bootOcctWorker` in
+ * `../cad-workbench/hooks/use-complete-imports`) applied to the
  * simulation channel. The worker entry (`./sim-worker-entry`) hosts the
  * ROUTED DEFAULT ENGINE: the real 2D LBM reference kernel for flow
  * scenarios, the real conduction/CHT thermal engines (Phase 65c),
