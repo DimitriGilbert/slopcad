@@ -49,7 +49,15 @@
  * Manifold exactly as it does under SpringRep. A host may still PIN the
  * backend through the `backend` prop (routes and tests); the prop wins
  * over the URL and the in-page selector is then structurally absent —
- * the `hasIo` honesty law, never a control that cannot work.
+ * the `hasIo` honesty law, never a control that cannot work. The remount
+ * is unkind to a keyboard user — it unmounts the focused control and
+ * every element in it — so the switch writer raises a pending-focus flag
+ * the remounted selector consumes on mount (the keyboard place lands on
+ * the newly checked radio) and publishes the switch on a polite live
+ * region this page owns OUTSIDE the key (a live region must pre-date its
+ * text change; a newly inserted one does not announce). Both a11y paths
+ * serve either initiator — the selector's radio and the palette's Kernel
+ * rows reach the same writer.
  *
  * ## The carved IO leaves
  *
@@ -66,15 +74,19 @@
  * order.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import type { ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactElement, RefObject } from "react";
 import type { FixtureSessionBackendId } from "../render-fixture/session-backend";
 
 import {
   CompleteCadWorkbench,
   CompleteWorkbenchStatusBar,
 } from "./complete-workbench";
-import { KernelSelector, kernelFromSearchParam } from "./kernel-selector";
+import {
+  KERNEL_SELECTOR_OPTIONS,
+  KernelSelector,
+  kernelFromSearchParam,
+} from "./kernel-selector";
 import { useCompleteExports } from "./hooks/use-complete-exports";
 import { useCompleteImports } from "./hooks/use-complete-imports";
 import { WorkbenchShareBar } from "./share-viewer-bar";
@@ -129,6 +141,23 @@ export function CompleteWorkbenchPage({
     }
   }, []);
 
+  /**
+   * The pending-focus flag the remounted selector consumes (the
+   * `KernelSelector` `pendingFocusRef` contract): raised ONLY here, in
+   * the explicit-switch writer — never by the URL seed effect above, so
+   * a page's first boot (even a `?kernel=` one that remounts onto the
+   * seeded backend) never steals focus.
+   */
+  const pendingKernelFocusRef = useRef(false);
+
+  /**
+   * The switch announcement's text. The region rendering it lives
+   * OUTSIDE the keyed body exactly so it is already on the page when the
+   * text changes — a live region inserted with its text does not
+   * announce, and the keyed remount would keep replacing it.
+   */
+  const [kernelNotice, setKernelNotice] = useState<string | null>(null);
+
   /** The booted kernel: a pinned prop wins over the URL-driven state. */
   const backend = pinnedBackend ?? selectedBackend;
   const rootId =
@@ -139,9 +168,19 @@ export function CompleteWorkbenchPage({
    * onto the new backend — the remount law), then the URL, so a reloaded
    * link reboots the same kernel. `replaceState`, never a navigation —
    * the switch is a view of the same route, not a new history entry.
+   * BOTH initiators reach this one writer (the selector's radio and the
+   * palette's Kernel rows), so the focus-restoration flag and the
+   * announcement fire for either path.
    */
   const handleBackendChange = useCallback(
     (next: FixtureSessionBackendId): void => {
+      pendingKernelFocusRef.current = true;
+      setKernelNotice(
+        `Kernel switched to ${
+          KERNEL_SELECTOR_OPTIONS.find((option) => option.id === next)?.label ??
+          next
+        }`,
+      );
       setSelectedBackend(next);
       const url = new URL(window.location.href);
       url.searchParams.set("kernel", next);
@@ -151,32 +190,55 @@ export function CompleteWorkbenchPage({
   );
 
   return (
-    <WorkbenchStoreProvider>
-      {/* The REMOUNT LAW: the body is keyed on the booted kernel, so a
-          switch unmounts the whole engine host (session disposed, scene
-          torn down) and boots the new kernel over the SAME document store
-          the provider holds above this key. */}
-      <CompleteWorkbenchBody
-        key={backend}
-        backend={backend}
-        onBackendChange={
-          pinnedBackend === undefined ? handleBackendChange : undefined
-        }
-        rootId={rootId}
-      />
-    </WorkbenchStoreProvider>
+    <>
+      <WorkbenchStoreProvider>
+        {/* The REMOUNT LAW: the body is keyed on the booted kernel, so a
+            switch unmounts the whole engine host (session disposed, scene
+            torn down) and boots the new kernel over the SAME document store
+            the provider holds above this key. */}
+        <CompleteWorkbenchBody
+          key={backend}
+          backend={backend}
+          onBackendChange={
+            pinnedBackend === undefined ? handleBackendChange : undefined
+          }
+          pendingKernelFocusRef={pendingKernelFocusRef}
+          rootId={rootId}
+        />
+      </WorkbenchStoreProvider>
+      {/* The switch announcement (the share bar's and sketch status line's
+          polite-live-region precedent), visually hidden: the palette path
+          has no focus continuity to lean on at all, and the selector path
+          pairs the restored focus with this text so the kernel's name is
+          spoken, not just moved to. */}
+      <span
+        aria-live="polite"
+        className="sr-only"
+        data-testid="workbench-kernel-announcement"
+      >
+        {kernelNotice}
+      </span>
+    </>
   );
 }
 
 function CompleteWorkbenchBody({
   backend,
   onBackendChange,
+  pendingKernelFocusRef,
   rootId,
 }: {
   readonly backend: FixtureSessionBackendId;
   /** The kernel-switch writer; `undefined` when the host pinned the boot. */
   readonly onBackendChange:
     ((next: FixtureSessionBackendId) => void) | undefined;
+  /**
+   * The page's pending-focus flag, handed to the status-row selector so
+   * the remounted radiogroup restores the keyboard place after the
+   * switch this body's own remount performed (unused — and the selector
+   * absent — when the host pinned the boot).
+   */
+  readonly pendingKernelFocusRef: RefObject<boolean>;
   /** The root element id (the machine surface's anchor; per kernel). */
   readonly rootId: string;
 }): ReactElement {
@@ -210,7 +272,11 @@ function CompleteWorkbenchBody({
           <div className="flex min-w-0 flex-1 items-center">
             <CompleteWorkbenchStatusBar className="min-w-0 flex-1 border-t-0 bg-transparent px-0" />
             {onBackendChange === undefined ? null : (
-              <KernelSelector onChange={onBackendChange} value={backend} />
+              <KernelSelector
+                onChange={onBackendChange}
+                pendingFocusRef={pendingKernelFocusRef}
+                value={backend}
+              />
             )}
             <WorkbenchShareBar engine={engine} />
           </div>

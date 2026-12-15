@@ -17,10 +17,22 @@
  * workbench-engine suite's pattern): every boot's backend id is recorded
  * so the remount law is asserted on the real boots, not on markup alone.
  * The R3F viewport is stubbed to nothing — Canvas rendering is browser
- * evidence, not a wiring fact.
+ * evidence, not a wiring fact. The a11y block drives the kernel switch's
+ * accessibility contract on the real chrome: the remounted radiogroup's
+ * restored keyboard focus, the page's polite live region, and the
+ * palette's Kernel rows (the real dialog, opened and clicked — cmdk
+ * observes the list with a ResizeObserver and scrolls with
+ * scrollIntoView, neither of which jsdom implements; no-op stubs keep
+ * the component's real code path intact).
  */
 
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createTRPCClient, httpBatchLink } from "@trpc/client";
 import type { AppRouter } from "@slopcad/api/routers/index";
@@ -30,6 +42,14 @@ import type { FixtureSessionBackendId } from "../render-fixture/session-backend"
 import { CompleteWorkbenchPage } from "./CompleteWorkbenchPage";
 
 import { TRPCProvider } from "@/utils/trpc";
+
+class ResizeObserverStub {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+window.ResizeObserver = ResizeObserverStub;
+Element.prototype.scrollIntoView = (): void => {};
 
 /** Every boot the stubbed session recorded, in order (the remount seam). */
 const bootedBackends: (FixtureSessionBackendId | undefined)[] = [];
@@ -169,5 +189,107 @@ describe("the complete workbench page's kernel wiring", () => {
     });
     expect(document.getElementById("workbench-complete-root")).toBeNull();
     expect(window.location.search).toBe("?kernel=occt");
+  });
+});
+
+describe("the kernel switch's accessibility contract", () => {
+  /** The checked radio of the CURRENT group under one option's chip. */
+  function checkedRadio(optionId: string): HTMLInputElement | null {
+    return document.querySelector<HTMLInputElement>(
+      `[data-testid="kernel-option-${optionId}"] input[type="radio"]:checked`,
+    );
+  }
+
+  function announcement(): string {
+    return (
+      screen.getByTestId("workbench-kernel-announcement").textContent ?? ""
+    );
+  }
+
+  it("does not move focus or announce on the initial mount — not even a ?kernel= seed remount", async () => {
+    window.history.replaceState(null, "", "/workbench-complete?kernel=occt");
+    renderPage();
+
+    // The seed path REMOUNTS the body (the hydration-safe default boot,
+    // then the URL's kernel) — a remount a switch must react to and a
+    // boot must never steal focus through.
+    await waitFor(() => {
+      expect(
+        document.getElementById("workbench-complete-occt-root"),
+      ).not.toBeNull();
+    });
+    expect(document.activeElement).toBe(document.body);
+    expect(
+      document.querySelector('[data-testid="kernel-selector"]'),
+    ).not.toBeNull();
+    expect(announcement()).toBe("");
+  });
+
+  it("the selector's radio switch lands focus on the new checked radio and announces the kernel", async () => {
+    window.history.replaceState(null, "", "/workbench-complete");
+    renderPage();
+
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-testid="kernel-selector"]'),
+      ).not.toBeNull();
+    });
+
+    // The radio's change event — the seam a native radiogroup's arrow-key
+    // walk fires as readily as a click.
+    fireEvent.click(
+      document.querySelector<HTMLInputElement>(
+        '[data-testid="kernel-option-occt"] input[type="radio"]',
+      ) as HTMLInputElement,
+    );
+
+    await waitFor(() => {
+      expect(
+        document.getElementById("workbench-complete-occt-root"),
+      ).not.toBeNull();
+    });
+    // The keyed remount unmounted the focused radio; the remounted group
+    // restored the keyboard place onto ITS checked radio.
+    expect(document.activeElement).toBe(checkedRadio("occt"));
+    expect(announcement()).toBe("Kernel switched to OpenCascade");
+  });
+
+  it("the palette's Kernel row — focus starting outside the selector — reaches the same outcome", async () => {
+    window.history.replaceState(null, "", "/workbench-complete");
+    renderPage();
+
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-testid="kernel-selector"]'),
+      ).not.toBeNull();
+    });
+
+    // The palette user's focus starts outside the selector (here: the
+    // trigger); opening the modal moves it into the palette entirely.
+    fireEvent.click(
+      document.querySelector<HTMLElement>(
+        '[data-testid="complete-command-menu-trigger"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(
+        document.querySelector('[data-cad-command-id="kernel-manifold"]'),
+      ).not.toBeNull();
+    });
+    // The row runs the SAME onBackendChange writer the selector's radio
+    // runs (command-catalog's Kernel group).
+    fireEvent.click(
+      document.querySelector<HTMLElement>(
+        '[data-cad-command-id="kernel-manifold"]',
+      ) as HTMLElement,
+    );
+
+    await waitFor(() => {
+      expect(bootedBackends).toEqual(["springrep", "manifold"]);
+    });
+    expect(document.activeElement).toBe(checkedRadio("manifold"));
+    expect(announcement()).toBe("Kernel switched to Manifold");
+    // The palette path syncs the URL like any other switch.
+    expect(window.location.search).toBe("?kernel=manifold");
   });
 });
