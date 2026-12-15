@@ -81,6 +81,7 @@ import {
 } from "@slopcad/cad-core";
 import {
   type BoxInput,
+  type CanonicalHelixSpine,
   type ChamferInput,
   type ConeInput,
   type CylinderInput,
@@ -132,6 +133,7 @@ import {
   type WireCurveInput,
   createSolidTag,
   evaluateWire,
+  helixSweepProblem,
 } from "@slopcad/cad-kernel";
 
 import { SPRINGREP_KERNEL_ID } from "./springrep-backend";
@@ -596,6 +598,50 @@ function profileAngleIn(
 }
 
 /**
+ * Validates one ellipse-family segment's semi-axes — the TS mirror of the
+ * wrapper battery's ellipse guards (`native/src/profile.rs`): the radii
+ * must be finite and strictly positive, and the aspect ratio (larger over
+ * smaller) must not exceed {@link SPRINGREP_PROFILE_MAX_ASPECT_RATIO}
+ * (an extreme ratio's chord divisions saturate the wasm32 `usize` cast
+ * and demand ~68 GB). The refusal names the field, the value, and the
+ * ceiling, the profile battery's own code.
+ */
+function ellipseRadiiIn(
+  segment: Extract<ProfileSegmentInput, { kind: "ellipse" | "ellipticalArc" }>,
+  operation: string,
+): KernelResult<{ readonly radiusX: number; readonly radiusY: number }> {
+  const { radiusX, radiusY } = segment;
+  const refuse = (what: string): KernelError =>
+    kernelError(
+      KERNEL_ERROR_CODES.invalidProfile,
+      `${operation} rejected the profile loop: an ellipse-family segment's ${what}.`,
+    );
+  if (!Number.isFinite(radiusX) || radiusX <= 0) {
+    return fail(
+      refuse(
+        `radiusX ${String(radiusX)} is not a finite, strictly positive semi-axis`,
+      ),
+    );
+  }
+  if (!Number.isFinite(radiusY) || radiusY <= 0) {
+    return fail(
+      refuse(
+        `radiusY ${String(radiusY)} is not a finite, strictly positive semi-axis`,
+      ),
+    );
+  }
+  const ratio = Math.max(radiusX / radiusY, radiusY / radiusX);
+  if (!Number.isFinite(ratio) || ratio > SPRINGREP_PROFILE_MAX_ASPECT_RATIO) {
+    return fail(
+      refuse(
+        `aspect ratio ${String(ratio)} exceeds the ceiling ${String(SPRINGREP_PROFILE_MAX_ASPECT_RATIO)} (max(radiusX/radiusY, radiusY/radiusX); the wrapper's chord divisions of a larger ratio saturate the wasm32 usize cast)`,
+      ),
+    );
+  }
+  return ok({ radiusX, radiusY });
+}
+
+/**
  * Canonicalizes one path-segment angle magnitude to radians; a non-finite
  * magnitude is the path battery's own refusal.
  */
@@ -685,6 +731,25 @@ function placementOf(
 }
 
 /**
+ * The largest ellipse-family aspect ratio this adapter forwards — the TS
+ * mirror of the wrapper battery's `PROFILE_MAX_ASPECT_RATIO`
+ * (`native/src/profile.rs`): on the wasm32 target the wrapper's chord
+ * divisions of a larger ratio saturate the `usize` cast and demand ~68 GB,
+ * so the adapter refuses the loop pre-wire with the profile battery's own
+ * code instead of trapping the worker.
+ */
+const SPRINGREP_PROFILE_MAX_ASPECT_RATIO = 1e6;
+
+/**
+ * The largest helix turn count this adapter forwards — the TS mirror of
+ * the wrapper battery's `MAX_HELIX_TURNS` (`native/src/commands/sweeps.rs`):
+ * allocation grows linearly in turns (1e6 turns saturate to a ~34 GB
+ * collect on wasm32), so a larger count is refused pre-wire with the
+ * spine battery's own code.
+ */
+const SPRINGREP_MAX_HELIX_TURNS = 10_000;
+
+/**
  * Canonicalizes a contract profile loop to the wire's segment vocabulary —
  * the same shapes over the wire (kind names and field names included),
  * with every `AngleValue` magnitude canonicalized to radians and every
@@ -749,13 +814,15 @@ function profileSegmentsOf(
         if (!isFinitePoint2(segment.center)) {
           return fail(profileSegmentRejection(operation));
         }
+        const radii = ellipseRadiiIn(segment, operation);
+        if (!radii.ok) return fail(radii.error);
         const rotation = profileAngleIn(segment.rotation, operation);
         if (!rotation.ok) return fail(rotation.error);
         segments.push({
           kind: "ellipse",
           center: segment.center,
-          radiusX: segment.radiusX,
-          radiusY: segment.radiusY,
+          radiusX: radii.value.radiusX,
+          radiusY: radii.value.radiusY,
           rotation: rotation.value,
         });
         break;
@@ -764,6 +831,8 @@ function profileSegmentsOf(
         if (!isFinitePoint2(segment.center)) {
           return fail(profileSegmentRejection(operation));
         }
+        const radii = ellipseRadiiIn(segment, operation);
+        if (!radii.ok) return fail(radii.error);
         const rotation = profileAngleIn(segment.rotation, operation);
         if (!rotation.ok) return fail(rotation.error);
         const startAngle = profileAngleIn(segment.startAngle, operation);
@@ -773,8 +842,8 @@ function profileSegmentsOf(
         segments.push({
           kind: "ellipticalArc",
           center: segment.center,
-          radiusX: segment.radiusX,
-          radiusY: segment.radiusY,
+          radiusX: radii.value.radiusX,
+          radiusY: radii.value.radiusY,
           rotation: rotation.value,
           startAngle: startAngle.value,
           endAngle: endAngle.value,
@@ -1267,11 +1336,17 @@ export function springrepKernelFromRuntime(
       op: "solid.topology",
       args: { solid: produced.solid },
     });
-    if (!topology.ok) return fail(topology.error);
+    if (!topology.ok) {
+      // The intermediate solid never survives a failed composition: the
+      // minted arena id is disposed before every failure return.
+      disposeSolid(produced.solid);
+      return fail(topology.error);
+    }
     const sides = topology.value.faces
       .filter((face) => face.names.some((name) => SWEPT_SIDE_NAME.test(name)))
       .map((face) => face.ordinal);
     if (sides.length === 0) {
+      disposeSolid(produced.solid);
       return fail(
         kernelError(
           KERNEL_ERROR_CODES.unsupportedOperation,
@@ -1305,11 +1380,17 @@ export function springrepKernelFromRuntime(
       op: "solid.topology",
       args: { solid: produced.solid },
     });
-    if (!topology.ok) return fail(topology.error);
+    if (!topology.ok) {
+      // The intermediate primitive never survives a failed composition:
+      // the minted arena id is disposed before every failure return.
+      disposeSolid(produced.solid);
+      return fail(topology.error);
+    }
     const face = topology.value.faces.find((entry) =>
       entry.names.includes(wantedFaceName),
     );
     if (face === undefined) {
+      disposeSolid(produced.solid);
       return fail(
         kernelError(
           KERNEL_ERROR_CODES.unsupportedOperation,
@@ -2053,12 +2134,15 @@ export function springrepKernelFromRuntime(
         // then the spine — a strictly positive radius (the length class,
         // the shared validator's ruling), a non-negative pitch
         // (handedness carries the direction), a strictly positive turn
-        // count, the start angle (a spine field: its non-finite magnitude
-        // is the spine battery's own invalid-helix) — with the contract's
-        // codes (spine degeneracy → invalid-helix, radius dimensions →
-        // invalid-length). The wrapper re-checks and enforces the two
-        // SpringRep-specific rules (axis reach, coil overlap), refined
-        // through HELIX_WIRE_RULES.
+        // count under the shared magnitude cap (allocation grows linearly
+        // in turns), the start angle (a spine field: its non-finite
+        // magnitude is the spine battery's own invalid-helix) — with the
+        // contract's codes (spine degeneracy → invalid-helix, radius
+        // dimensions → invalid-length). The shared battery
+        // (`helixSweepProblem` below) then rules the axis reach
+        // pre-wire; the wrapper's own screw rules (coil overlap, the
+        // touching-axis reach SpringRep refuses) surface through
+        // HELIX_WIRE_RULES.
         const placement = placementOf(input.placement, "helixSweep");
         if (!placement.ok) return fail(placement.error);
         let radiusMm: number;
@@ -2111,6 +2195,18 @@ export function springrepKernelFromRuntime(
             ),
           );
         }
+        // The magnitude cap mirrors the wrapper battery's MAX_HELIX_TURNS
+        // (`native/src/commands/sweeps.rs`): node and column allocation
+        // grows linearly in turns, and a seven-digit count saturates to a
+        // ~34 GB collect on the wasm32 target.
+        if (input.spine.turns > SPRINGREP_MAX_HELIX_TURNS) {
+          return fail(
+            kernelError(
+              KERNEL_ERROR_CODES.invalidHelix,
+              `helixSweep rejected the spine turns ${String(input.spine.turns)}: they exceed the cap ${String(SPRINGREP_MAX_HELIX_TURNS)} (allocation grows linearly in turns; the wrapper battery refuses the same count).`,
+            ),
+          );
+        }
         // The shared validator's ruling: the start angle is a spine field,
         // so a non-finite magnitude is the spine battery's own code, not
         // the rotation class (no placement is involved yet).
@@ -2157,8 +2253,36 @@ export function springrepKernelFromRuntime(
             ),
           );
         }
+        // The shared battery pre-wire, exactly as the OCCT and fake
+        // adapters run it: the meridian loop's axis rule (material on one
+        // side only — a loop entirely beyond the axis is the same
+        // crossing class) is refused HERE, before any wire traffic, with
+        // the battery's own structured code. Touching stays legal to this
+        // check (≥ −1e-9) and is then refused by the engine — the
+        // registered `axisTouchingBuilds: false` outcome is unchanged.
+        const spine: CanonicalHelixSpine = {
+          radiusMm,
+          pitchMm,
+          turns: input.spine.turns,
+          handedness: input.spine.handedness,
+          startAngleRad: startAngle,
+          taperMm,
+        };
+        // The adapter's profile magnitude battery (`profileSegmentsOf` —
+        // the ellipse-family radii and aspect-ratio ceiling among them)
+        // rules BEFORE the shared battery: `helixSweepProblem` tessellates
+        // the loop, and an extreme aspect ratio's unbounded chord divisions
+        // would hang the host thread before the structured refusal could
+        // answer — the very wasm32 saturation
+        // {@link SPRINGREP_PROFILE_MAX_ASPECT_RATIO} exists to pre-wire.
         const loop = profileSegmentsOf(input.loop, "helixSweep");
         if (!loop.ok) return fail(loop.error);
+        const problem = helixSweepProblem(input.loop, spine);
+        if (problem !== null) {
+          return fail(
+            kernelError(problem.code, `helixSweep ${problem.message}.`),
+          );
+        }
         const built = sendCommand(
           KERNEL_ERROR_CODES.invalidProfile,
           {

@@ -450,6 +450,31 @@ describe("springrep STEP exchange", () => {
       expect(noSolids.error.code).toBe(STEP_IMPORT_ERROR_CODES.noSolids);
       expect(noSolids.error.message).toContain("the file holds no solids");
     }
+
+    // A byte-order mark is tolerated by the structural gate and STRIPPED
+    // before the wire call: a BOM-prefixed file imports like its BOM-less
+    // twin (the wrapper's lexer judges byte 0 itself).
+    const bom = kernel.importStep(new TextEncoder().encode(`\uFEFF${text}`));
+    expect(bom.ok).toBe(true);
+    if (bom.ok) {
+      expect(bom.value.solids).toHaveLength(1);
+    }
+
+    // Valid header, undecodable bytes AFTER it: the lenient decode leaves
+    // a replacement character in the payload, which the byte gates refuse
+    // with the same malformed code as undecodable input — post-header
+    // invalid bytes cannot ride through as replacement characters in
+    // string payloads.
+    const invalidAfterHeader = kernel.importStep(
+      new Uint8Array([...new TextEncoder().encode("ISO-10303-21;\n"), 0xe9]),
+    );
+    expect(invalidAfterHeader.ok).toBe(false);
+    if (!invalidAfterHeader.ok) {
+      expect(invalidAfterHeader.error.code).toBe(
+        STEP_IMPORT_ERROR_CODES.malformed,
+      );
+      expect(invalidAfterHeader.error.message).toContain("not decodable text");
+    }
   });
 
   it("imports a multi-solid file into per-file solids in placement order", async () => {
