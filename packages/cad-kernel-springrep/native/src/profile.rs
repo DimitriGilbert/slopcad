@@ -35,9 +35,30 @@ use springrep::profile::{NamedSegment, Profile, Segment};
 
 use crate::error::KernelError;
 
-/// Endpoint closure tolerance (mm) for validating a loop as closed — the
-/// contract's `PROFILE_CLOSURE_TOLERANCE_MM`.
-pub(crate) const PROFILE_CLOSURE_TOLERANCE_MM: f64 = 1e-6;
+/// Endpoint closure tolerance (mm) for validating a loop as closed. The
+/// contract publishes this battery at 1e-6 mm, but the wrapper runs it at
+/// SpringRep's own `tol::LINEAR = 1e-7` (10× stricter) so a loop that would
+/// only fail INSIDE the kernel — with SpringRep's wrong-layer closure error
+/// instead of the wrapper's precise junction-gap message — is refused by the
+/// battery first: gaps in (1e-7, 1e-6] never reach the kernel.
+pub(crate) const PROFILE_CLOSURE_TOLERANCE_MM: f64 = 1e-7;
+
+/// The largest ellipse-family aspect ratio `max(radiusX/radiusY,
+/// radiusY/radiusX)` the battery accepts. On `wasm32-unknown-unknown`
+/// `usize` is 32-bit, and `chord_points`' `TAU / step` divisions saturate the
+/// `as usize` cast at `u32::MAX` for any ratio ≥ ~6.8e7, demanding ~68 GB of
+/// tessellation work and trapping the worker; ratios past ~1e6 are already
+/// meaningless against SpringRep's `tol::MODEL_SIZE = 1000 mm` context, so
+/// the battery refuses them by name before any geometry.
+pub(crate) const PROFILE_MAX_ASPECT_RATIO: f64 = 1e6;
+
+/// The belt-and-suspenders ceiling on one ellipse-family segment's chord
+/// divisions in [`chord_points`] — bounds the worst-case tessellation work
+/// to ~16 MB / sub-second even if a future path bypasses the
+/// [`PROFILE_MAX_ASPECT_RATIO`] battery. This only changes tessellation
+/// fidelity above aspect ratio ~15,900 (62,832 · ratio > 1e6), far beyond
+/// geometric usefulness.
+const MAX_PROFILE_CHORD_DIVISIONS: usize = 1_000_000;
 
 /// The shared angular deflection (rad) arcs and ellipse-family segments are
 /// chorded at — the contract's `PROFILE_MAX_SEGMENT_ANGLE_RAD`.
@@ -479,6 +500,16 @@ fn validate_segment(segment: &SegmentArgs) -> Result<(), KernelError> {
                     "an ellipse-family segment has a non-positive (or non-finite) semi-axis",
                 ));
             }
+            // The aspect-ratio ceiling: both directions are computed and the
+            // larger judged, so it does not matter which semi-axis is the
+            // major one (an extreme ratio can also overflow the division to
+            // a non-finite value — refused the same way).
+            let ratio = (radius_x / radius_y).max(radius_y / radius_x);
+            if !ratio.is_finite() || ratio > PROFILE_MAX_ASPECT_RATIO {
+                return Err(KernelError::invalid_input(format!(
+                    "an ellipse-family segment's aspect ratio {ratio} exceeds the ceiling PROFILE_MAX_ASPECT_RATIO = {PROFILE_MAX_ASPECT_RATIO} (max(radiusX/radiusY, radiusY/radiusX); on wasm32 the chord divisions of a larger ratio saturate the usize cast and demand ~68 GB)"
+                )));
+            }
             if !center[0].is_finite() || !center[1].is_finite() {
                 return Err(KernelError::invalid_input(
                     "an ellipse-family segment has a non-finite center",
@@ -553,7 +584,8 @@ pub(crate) fn chord_points(loop_: &[SegmentArgs]) -> Result<Vec<Vec2>, KernelErr
             SegmentArgs::Ellipse { center, radius_x, radius_y, rotation } => {
                 let ratio = (radius_x / radius_y).max(radius_y / radius_x);
                 let step = PROFILE_MAX_SEGMENT_ANGLE_RAD / ratio;
-                let divisions = ((TAU / step).ceil()).max(1.0) as usize;
+                let divisions = (((TAU / step).ceil()).max(1.0) as usize)
+                    .min(MAX_PROFILE_CHORD_DIVISIONS);
                 for i in 0..=divisions {
                     let t = TAU * i as f64 / divisions as f64;
                     push(
@@ -572,7 +604,8 @@ pub(crate) fn chord_points(loop_: &[SegmentArgs]) -> Result<Vec<Vec2>, KernelErr
                 let sweep = elliptical_arc_sweep(*start_angle, *end_angle);
                 let ratio = (radius_x / radius_y).max(radius_y / radius_x);
                 let step = PROFILE_MAX_SEGMENT_ANGLE_RAD / ratio;
-                let divisions = ((sweep / step).ceil()).max(1.0) as usize;
+                let divisions = (((sweep / step).ceil()).max(1.0) as usize)
+                    .min(MAX_PROFILE_CHORD_DIVISIONS);
                 for i in 0..=divisions {
                     let t = *start_angle + sweep * i as f64 / divisions as f64;
                     push(
@@ -880,6 +913,75 @@ mod tests {
             error.code,
             crate::error::codes::INVALID_INPUT,
             "structured, not skipped: {error:?}"
+        );
+    }
+
+    #[test]
+    fn extreme_ellipse_aspect_ratios_refuse_by_name() {
+        // radiusX 100 over radiusY 1e-6 is a ratio of exactly 1e8: the
+        // battery refuses it (and every ratio past the 1e6 ceiling) with the
+        // ratio and the ceiling in the message, before any geometry.
+        let extreme = segments(json!([
+            { "kind": "ellipse", "center": [0, 0], "radiusX": 100, "radiusY": 1e-6, "rotation": 0 },
+        ]));
+        let error = validate_segment(&extreme[0]).expect_err("a ratio of 1e8 refuses");
+        assert_eq!(error.code, crate::error::codes::INVALID_INPUT, "{error:?}");
+        assert!(
+            error.message.contains("aspect ratio") && error.message.contains("100000000"),
+            "the message names the aspect ratio: {error:?}"
+        );
+        assert!(
+            error.message.contains("1000000"),
+            "the message names the ceiling: {error:?}"
+        );
+        let over = segments(json!([
+            { "kind": "ellipticalArc", "center": [0, 0], "radiusX": 1.000001, "radiusY": 1e-6, "rotation": 0, "startAngle": 0, "endAngle": std::f64::consts::FRAC_PI_2 },
+        ]));
+        assert!(
+            validate_segment(&over[0]).is_err(),
+            "a ratio just above the ceiling refuses"
+        );
+
+        // A 1e2 ratio is ordinary geometry and passes the battery untouched.
+        let ordinary = segments(json!([
+            { "kind": "ellipse", "center": [0, 0], "radiusX": 100, "radiusY": 1, "rotation": 0 },
+        ]));
+        validate_segment(&ordinary[0]).expect("a ratio of 1e2 is accepted");
+
+        // A ratio AT the ceiling is still accepted by the battery; the
+        // tessellation's belt-and-suspenders bound then clamps its divisions.
+        let at_ceiling = segments(json!([
+            { "kind": "ellipse", "center": [0, 0], "radiusX": 1, "radiusY": 1e-6, "rotation": 0 },
+        ]));
+        validate_segment(&at_ceiling[0]).expect("a ratio of exactly 1e6 is accepted");
+        let count = chord_vertex_count(&at_ceiling).expect("the loop tessellates");
+        assert!(
+            count <= MAX_PROFILE_CHORD_DIVISIONS,
+            "divisions are clamped at the work bound: {count}"
+        );
+    }
+
+    #[test]
+    fn a_junction_gap_past_the_kernel_linear_tolerance_refuses_at_the_battery() {
+        // A gap of 5e-7 mm sits between the contract's published 1e-6 battery
+        // tolerance and SpringRep's own tol::LINEAR = 1e-7: the wrapper's
+        // battery (aligned to the kernel tolerance) refuses it with the
+        // precise gap in the message, where it previously slipped through
+        // and died inside SpringRep with the wrong layer's closure error.
+        let gapped: Result<Profile, KernelError> =
+            serde_json::from_value::<ProfileArgs>(json!({
+                "loop": [
+                    { "kind": "line", "start": [0, 0], "end": [10, 0] },
+                    { "kind": "line", "start": [10.0000005, 0], "end": [0, 0] },
+                ],
+            }))
+            .expect("the arguments deserialize")
+            .parse();
+        let error = gapped.expect_err("the 5e-7 gap refuses");
+        assert_eq!(error.code, crate::error::codes::INVALID_INPUT, "{error:?}");
+        assert!(
+            error.message.contains("does not close") && error.message.contains("0.0000005"),
+            "the message quotes the gap: {error:?}"
         );
     }
 }

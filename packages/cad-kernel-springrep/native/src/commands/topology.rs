@@ -80,15 +80,7 @@ pub(crate) fn resolved_faces(brep: &Brep, ordinals: &[i64]) -> Result<Vec<FaceId
     let walk: Vec<FaceId> = brep.face_ids().collect();
     ordinals
         .iter()
-        .map(|&ordinal| {
-            let index = ordinal as usize;
-            walk.get(index).copied().ok_or_else(|| {
-                KernelError::invalid_input(format!(
-                    "face ordinal {ordinal} names nothing in the target's topology snapshot ({index} of {} faces)",
-                    walk.len()
-                ))
-            })
-        })
+        .map(|&ordinal| resolve_ordinal("face", ordinal, walk.len(), || walk[ordinal as usize]))
         .collect()
 }
 
@@ -99,16 +91,29 @@ pub(crate) fn resolved_edges(brep: &Brep, ordinals: &[i64]) -> Result<Vec<EdgeId
     let walk: Vec<EdgeId> = brep.edge_ids().collect();
     ordinals
         .iter()
-        .map(|&ordinal| {
-            let index = ordinal as usize;
-            walk.get(index).copied().ok_or_else(|| {
-                KernelError::invalid_input(format!(
-                    "edge ordinal {ordinal} names nothing in the target's topology snapshot ({index} of {} edges)",
-                    walk.len()
-                ))
-            })
-        })
+        .map(|&ordinal| resolve_ordinal("edge", ordinal, walk.len(), || walk[ordinal as usize]))
         .collect()
+}
+
+/// Resolves one ordinal into one walked entity. The magnitude comparison
+/// against the walk's length runs BEFORE the `as usize` cast: on
+/// `wasm32-unknown-unknown` `usize` is 32-bit, so an ordinal at or beyond
+/// 2^32 would truncate to a wrong-but-valid index instead of failing with
+/// the stale-reference signature — the guard keeps the failure structural
+/// on every target (the battery above has already proven the ordinal
+/// non-negative, so a passing comparison bounds the cast losslessly).
+fn resolve_ordinal<T>(
+    kind: &str,
+    ordinal: i64,
+    walk_len: usize,
+    resolve: impl FnOnce() -> T,
+) -> Result<T, KernelError> {
+    if ordinal >= walk_len as i64 {
+        return Err(KernelError::invalid_input(format!(
+            "{kind} ordinal {ordinal} names nothing in the target's topology snapshot ({walk_len} {kind}s)"
+        )));
+    }
+    Ok(resolve())
 }
 
 /// `solid.topology`: the whole snapshot with per-entity geometry — the

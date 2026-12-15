@@ -211,8 +211,9 @@ pub fn thicken(arena: &mut Arena, args: &Value) -> Result<Value, KernelError> {
 // ---------------------------------------------------------------------------
 
 /// `edit.moveFace`'s input: the target solid, ONE face by snapshot
-/// ordinal, the dimensionless direction (normalized here), and the signed
-/// distance along it.
+/// ordinal, the dimensionless direction (normalized here), the signed
+/// distance along it, and the declined `featureId` (the swept-prism
+/// composition names its result faces after the source's own names).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MoveFaceArgs {
@@ -220,6 +221,8 @@ struct MoveFaceArgs {
     face: i64,
     direction: [f64; 3],
     distance: f64,
+    #[serde(default, rename = "featureId")]
+    feature_id: Option<String>,
 }
 
 /// The displacement's axial component along the face's outward normal, or
@@ -283,6 +286,9 @@ fn swept_prism_move(brep: &Brep, f: FaceId, along_normal: f64) -> Result<Brep, K
 
 pub fn move_face(arena: &mut Arena, args: &Value) -> Result<Value, KernelError> {
     let args: MoveFaceArgs = parse_args(args)?;
+    if let Some(feature) = &args.feature_id {
+        return Err(decline_feature_id("edit.moveFace", feature));
+    }
     if !args.distance.is_finite() {
         return Err(KernelError::invalid_input(format!(
             "distance must be finite, got {}",
@@ -314,17 +320,36 @@ struct ReplacePlaneArgs {
 }
 
 /// `edit.replaceFace`'s input: the target solid, ONE face by snapshot
-/// ordinal, and the datum plane the face is replaced by.
+/// ordinal, the datum plane the face is replaced by, and the declined
+/// `featureId` (both replacement routes keep the source's own face names).
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReplaceFaceArgs {
     solid: u32,
     face: i64,
     plane: ReplacePlaneArgs,
+    #[serde(default, rename = "featureId")]
+    feature_id: Option<String>,
+}
+
+/// The featureless ops' shared decline: a provided `featureId` is refused
+/// with `kernel/unsupported`, `step.write`'s exact pattern — the routes
+/// keep the names the faces already carry, so naming nothing is never
+/// silently dropped.
+fn decline_feature_id(op: &str, feature: &str) -> KernelError {
+    KernelError::new(
+        codes::UNSUPPORTED,
+        format!(
+            "{op} names no feature: the faces keep the names they carry and the route takes no feature parameter, not by featureId {feature:?}"
+        ),
+    )
 }
 
 pub fn replace_face(arena: &mut Arena, args: &Value) -> Result<Value, KernelError> {
     let args: ReplaceFaceArgs = parse_args(args)?;
+    if let Some(feature) = &args.feature_id {
+        return Err(decline_feature_id("edit.replaceFace", feature));
+    }
     let [x, y, z] = args.plane.origin;
     let origin = Vec3::new(
         super::finite("plane.origin[0]", x)?,

@@ -63,6 +63,23 @@ fn feature_of(args: &FeatureArgs, default: &str) -> String {
     args.feature_id.clone().unwrap_or_else(|| default.to_string())
 }
 
+/// The largest `spine.turns` the helix battery accepts: node and column
+/// allocation grows linearly in turns (1e6 turns ≈ 4 GB per column,
+/// saturating to a ~34 GB collect on wasm32), and a five-digit screw is
+/// already far past every real part, so a larger count is refused by name.
+const MAX_HELIX_TURNS: f64 = 10_000.0;
+
+/// The largest `sweep.path` segment count the battery accepts: the chord
+/// self-intersection test tries every non-adjacent chord pair, so its work
+/// grows quadratically (50k segments ≈ 1.25e9 pair tests ≈ minutes of a
+/// blocked worker); 10k segments stay in the sub-second regime.
+const MAX_PATH_SEGMENTS: usize = 10_000;
+
+/// The largest wire station count `sweep.sweepWire` accepts — the same
+/// quadratic chord-pair battery as [`MAX_PATH_SEGMENTS`], judged on the
+/// stored spine's station polyline.
+const MAX_WIRE_STATIONS: usize = 10_000;
+
 /// Declines a sheet request (the `sheets: false` capability answer).
 fn decline_sheet() -> KernelError {
     KernelError::new(
@@ -505,6 +522,14 @@ pub fn path(arena: &mut Arena, args: &Value) -> Result<Value, KernelError> {
     if args.path.is_empty() {
         return Err(KernelError::invalid_input("the path is empty"));
     }
+    // The quadratic chord battery below judges every non-adjacent pair, so
+    // the segment count is capped first (see MAX_PATH_SEGMENTS).
+    if args.path.len() > MAX_PATH_SEGMENTS {
+        return Err(KernelError::invalid_input(format!(
+            "a sweep path of {} segments exceeds the cap MAX_PATH_SEGMENTS = {MAX_PATH_SEGMENTS} (the self-intersection battery tests every non-adjacent chord pair, and the pair count grows quadratically)",
+            args.path.len()
+        )));
+    }
     let steps = path_chain_steps(&args.path)?;
     sweep_path_problem(&steps)?;
     if sweep_path_self_intersects(&args.path) {
@@ -600,6 +625,11 @@ pub fn helix(arena: &mut Arena, args: &Value) -> Result<Value, KernelError> {
     if turns <= 0.0 {
         return Err(KernelError::invalid_input(format!(
             "the helix needs a strictly positive number of turns (got {turns})"
+        )));
+    }
+    if turns > MAX_HELIX_TURNS {
+        return Err(KernelError::invalid_input(format!(
+            "spine.turns = {turns} exceeds the cap MAX_HELIX_TURNS = {MAX_HELIX_TURNS} (allocation grows linearly in turns; 1e6 turns saturate to a ~34 GB collect on wasm32)"
         )));
     }
     if spine.handedness != 1.0 && spine.handedness != -1.0 {
@@ -800,6 +830,14 @@ pub fn sweep_wire(arena: &mut Arena, args: &Value) -> Result<Value, KernelError>
         let points = wires.get(args.wire)?.clone();
         Ok(points.into_iter().map(wire_vec).collect::<Vec<Vec3>>())
     })?;
+    // The quadratic chord battery below judges every non-adjacent pair, so
+    // the station count is capped first (see MAX_WIRE_STATIONS).
+    if spine.len() > MAX_WIRE_STATIONS {
+        return Err(KernelError::invalid_input(format!(
+            "a sweep wire spine of {} stations exceeds the cap MAX_WIRE_STATIONS = {MAX_WIRE_STATIONS} (the self-intersection battery tests every non-adjacent chord pair, and the pair count grows quadratically)",
+            spine.len()
+        )));
+    }
     // The contract's generalized battery: G1 through every station joint,
     // then the chord self-intersection, then the exactness boundary.
     if let Some(station) = wire_g1_failure_index(&spine) {

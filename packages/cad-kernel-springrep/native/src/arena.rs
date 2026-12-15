@@ -103,8 +103,13 @@ thread_local! {
 
 /// Runs `f` with the thread's arena. Commands are sequential on one thread,
 /// so the `RefCell` is never contended; a panicking command releases the
-/// borrow on its way out (unwinding on the native target; on wasm the panic
-/// aborts, and the arena dies with the instance).
+/// borrow on its way out (unwinding on the native target). On wasm32
+/// `panic = "abort"` lowers to an unreachable trap the host CATCHES as a
+/// `WebAssembly.RuntimeError` — the instance is NOT torn down, the borrow
+/// flag stays set, and every subsequent `execute` on the same runtime fails
+/// identically until the runtime is discarded (the poisoned-borrow hazard
+/// `springrep-commands.ts` documents; the wrapper's own discipline is that
+/// no malformed input ever panics, so the trap stays out of reach).
 pub fn with_arena<R>(
     f: impl FnOnce(&mut Arena) -> Result<R, KernelError>,
 ) -> Result<R, KernelError> {

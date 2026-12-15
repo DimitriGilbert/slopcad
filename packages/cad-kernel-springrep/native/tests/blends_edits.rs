@@ -443,6 +443,43 @@ fn fillet_rejects_bad_radii_and_unknown_ordinals() {
 }
 
 #[test]
+fn ordinals_at_or_beyond_the_wasm32_usize_width_fail_structurally() {
+    // 2^32 truncates to 0 when cast to a 32-bit usize (the wasm32 target):
+    // the magnitude check runs BEFORE the cast, so the ordinal fails with
+    // the stale-reference signature on every target instead of resolving
+    // whichever entity lands at index 0 on wasm32.
+    let solid = make_box(30.0, 20.0, 10.0);
+
+    let error = run_err(json!({
+        "op": "blend.fillet",
+        "args": { "solid": solid, "edges": [4_294_967_296i64], "radius": 3.0 },
+    }));
+    assert_eq!(error["code"], "kernel/invalid-input", "{error}");
+    let message = error["message"].as_str().expect("message");
+    assert!(
+        message.contains("4294967296") && message.contains("names nothing"),
+        "the message names the ordinal with the stale-reference signature: {message}"
+    );
+
+    let error = run_err(json!({
+        "op": "sheet.fromFaces",
+        "args": { "solid": solid, "faces": [4_294_967_296i64] },
+    }));
+    assert_eq!(error["code"], "kernel/invalid-input", "{error}");
+    assert!(
+        error["message"].as_str().expect("message").contains("4294967296"),
+        "the face arm of the same guard: {error}"
+    );
+
+    // Ordinal 0 (the first face of the walk) resolves as ever.
+    let result = run_ok(json!({
+        "op": "sheet.fromFaces",
+        "args": { "solid": solid, "faces": [0] },
+    }));
+    assert_eq!(result["faces"], 1, "face ordinal 0 resolves to its one face");
+}
+
+#[test]
 fn fillet_oversized_radius_fails_structured() {
     let solid = make_box(30.0, 20.0, 10.0);
     let topology = topology_of(solid);
@@ -677,14 +714,28 @@ fn thicken_closed_hollow_is_the_exact_inset_removal() {
 #[test]
 fn thicken_too_thick_fails_structured() {
     let solid = make_box(30.0, 20.0, 10.0);
-    // t = 5 is half the smallest extent: the walls meet.
+    // t = 5 is half the smallest extent: the walls meet. The route is
+    // `edit::shell` with an empty open list, so the documented legal
+    // outcomes are SpringRep's own walls-through-each-other refusal
+    // (`kernel/invalid-input`) or the wrapper's degenerate-result post
+    // condition (`kernel/invalid-result`) — pinned to the actual failure,
+    // not just any error code.
     let error = run_err(json!({
         "op": "solid.thicken",
         "args": { "solid": solid, "thickness": 5.0 },
     }));
     let code = error["code"].as_str().expect("code");
-    assert_ne!(code, "kernel/invalid-request", "structured failure: {error}");
-    assert_ne!(code, "kernel/arena-exhausted", "structured failure: {error}");
+    assert!(
+        code == "kernel/invalid-input" || code == "kernel/invalid-result",
+        "the walls-meeting degeneracy fails with a documented code: {error}"
+    );
+    if code == "kernel/invalid-input" {
+        let message = error["message"].as_str().expect("message");
+        assert!(
+            message.contains("faces moved through each other"),
+            "SpringRep's own refusal surfaces verbatim: {message}"
+        );
+    }
 }
 
 #[test]
@@ -1110,6 +1161,71 @@ fn section_misses_refuse_structured() {
 // ---------------------------------------------------------------------------
 // sheet.fromFaces / sheet.thicken / sheet.flipped
 // ---------------------------------------------------------------------------
+
+#[test]
+fn featureless_ops_decline_a_provided_feature_id() {
+    // sheet.fromFaces, sheet.flipped, edit.moveFace and edit.replaceFace
+    // name no feature: a provided featureId declines with the structured
+    // `kernel/unsupported` (step.write's discipline — naming nothing is
+    // never silently dropped), and the same request without one succeeds.
+    let solid = make_box(30.0, 20.0, 10.0);
+    let topology = topology_of(solid);
+    let top = face_with_name(&topology, "box.end");
+
+    let error = run_err(json!({
+        "op": "sheet.fromFaces",
+        "args": { "solid": solid, "faces": [top], "featureId": "x" },
+    }));
+    assert_eq!(error["code"], "kernel/unsupported", "{error}");
+    assert!(
+        error["message"].as_str().expect("message").contains("featureId"),
+        "the decline names the field: {error}"
+    );
+    let sheet = run_ok(json!({
+        "op": "sheet.fromFaces",
+        "args": { "solid": solid, "faces": [top] },
+    }));
+    let sheet = sheet["solid"].as_u64().expect("solid") as u32;
+
+    let error = run_err(json!({
+        "op": "sheet.flipped",
+        "args": { "sheet": sheet, "featureId": "x" },
+    }));
+    assert_eq!(error["code"], "kernel/unsupported", "{error}");
+    assert!(
+        error["message"].as_str().expect("message").contains("featureId"),
+        "the decline names the field: {error}"
+    );
+    run_ok(json!({ "op": "sheet.flipped", "args": { "sheet": sheet } }));
+
+    let error = run_err(json!({
+        "op": "edit.moveFace",
+        "args": { "solid": solid, "face": top, "direction": [0.0, 0.0, 1.0], "distance": 2.0, "featureId": "x" },
+    }));
+    assert_eq!(error["code"], "kernel/unsupported", "{error}");
+    assert!(
+        error["message"].as_str().expect("message").contains("featureId"),
+        "the decline names the field: {error}"
+    );
+    run_ok(json!({
+        "op": "edit.moveFace",
+        "args": { "solid": solid, "face": top, "direction": [0.0, 0.0, 1.0], "distance": 2.0 },
+    }));
+
+    let error = run_err(json!({
+        "op": "edit.replaceFace",
+        "args": { "solid": solid, "face": top, "plane": { "origin": [0.0, 0.0, 12.0], "normal": [0.0, 0.0, 1.0] }, "featureId": "x" },
+    }));
+    assert_eq!(error["code"], "kernel/unsupported", "{error}");
+    assert!(
+        error["message"].as_str().expect("message").contains("featureId"),
+        "the decline names the field: {error}"
+    );
+    run_ok(json!({
+        "op": "edit.replaceFace",
+        "args": { "solid": solid, "face": top, "plane": { "origin": [0.0, 0.0, 12.0], "normal": [0.0, 0.0, 1.0] } },
+    }));
+}
 
 #[test]
 fn a_box_face_becomes_a_sheet_that_thickens_exactly() {
