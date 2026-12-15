@@ -301,10 +301,11 @@ describe("bootRenderFixtureSession error-surface reset", () => {
     // The default-flip proof at the construction site (Phase 3): the
     // session's Phase 3 default backend boots the springrep worker entry —
     // the bundler-critical INLINE-literal branch of `./fixture-worker-boot`
-    // — while the explicit pins (`"manifold"` for the byte-determinism
-    // baselines, `"occt"` for the sweep-capable composition) still
-    // construct their own entries. jsdom has no Worker, so the constructor
-    // is a capturing stub; the (mocked) boot never drives it.
+    // — while the explicit pins (`"manifold"` — the pin a byte-determinism
+    // baseline must pass, though none exists yet — and `"occt"` for the
+    // sweep-capable composition) still construct their own entries. jsdom
+    // has no Worker, so the constructor is a capturing stub; the (mocked)
+    // boot never drives it.
     const constructed: { readonly url: URL; readonly type: string }[] = [];
     vi.stubGlobal(
       "Worker",

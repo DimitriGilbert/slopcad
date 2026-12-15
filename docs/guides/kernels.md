@@ -33,7 +33,7 @@ Read the flags from the kernels' own constants
 | --------------------- | -------- | ----------- | --------- | ----- | ---- |
 | booleans              | ✓        | ✓           | ✓         | ✓     | ✓    |
 | transformTranslation  | ✓        | ✓           | ✓         | ✓     | ✓    |
-| transformRotation     | —        | ✓           | ✓         | ✓     | —    |
+| transformRotation     | ✓        | ✓           | ✓         | ✓     | —    |
 | transformScale        | ✓        | ✓           | ✓         | ✓     | ✓    |
 | exactPrimitiveVolumes | ✓        | ✓           | ✓         | ✓     | ✓    |
 | exactBooleanVolumes   | ✓        | ✓           | ✓         | —     | —    |

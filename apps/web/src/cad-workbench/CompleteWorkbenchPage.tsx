@@ -110,9 +110,9 @@ export function CompleteWorkbenchPage({
    * rebuilds, and round-trips STEP with those names intact. `"occt"` stays
    * explicitly selectable for what SpringRep honestly declines (the
    * surface-op family, intersection curves, IGES/`.brep` exchange), and
-   * `"manifold"` for the fixtures that pin it explicitly, so their
-   * established baselines do not move. When given, the prop WINS over the
-   * URL's `?kernel=` and the in-page selector is absent.
+   * `"manifold"` for a baseline that needs Manifold byte-determinism and
+   * pins it explicitly — none currently do. When given, the prop WINS
+   * over the URL's `?kernel=` and the in-page selector is absent.
    */
   readonly backend?: FixtureSessionBackendId;
   /**

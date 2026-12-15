@@ -121,9 +121,10 @@ export interface CompleteCadWorkbenchProps {
    * `"springrep"` is the workbench backend — the exact B-rep kernel
    * executing the sweep/loft/blend/edit families with persistent
    * construction names; `"occt"` serves the compositions that need the
-   * surface-op family or BREP/IGES exchange SpringRep declines, and
-   * `"manifold"` stays for fixtures and baselines that pin it explicitly.
-   * Boot-time configuration: remount to change it.
+   * surface-op family or BREP/IGES exchange SpringRep declines; a
+   * baseline needing Manifold byte-determinism must pin `"manifold"`
+   * explicitly — none currently do. Boot-time configuration: remount to
+   * change it.
    */
   readonly backend?: FixtureSessionBackendId;
   /**

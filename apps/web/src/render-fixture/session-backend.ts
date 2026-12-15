@@ -15,10 +15,10 @@
  * The default backend (Phase 3 of the SpringRep integration plan) is the
  * SpringRep exact B-rep kernel — the credible workbench default whose
  * B-rep surface executes the sweep/loft/blend/edit families exactly. The
- * Manifold option stays for the fixtures and baselines that pin it
- * explicitly (byte-determinism), and the OCCT option for compositions
- * that need the surface-op family or the BREP/IGES exchange SpringRep
- * honestly declines.
+ * Manifold option exists for the byte-determinism case: a baseline that
+ * needs it must pin `"manifold"` explicitly, and none currently do. The
+ * OCCT option is for compositions that need the surface-op family or the
+ * BREP/IGES exchange SpringRep honestly declines.
  */
 
 import {
@@ -36,8 +36,8 @@ import {
 
 /**
  * The Manifold backend's declaration, pinned from its own capability
- * constant — the declaration of the mesh-kernel boot the established
- * fixtures and baselines pin explicitly.
+ * constant — the declaration a session boots when it pins `"manifold"`
+ * explicitly (no current consumer does).
  */
 export const WORKBENCH_SESSION_BACKEND = {
   /** The backend id the booted worker entry hosts. */
