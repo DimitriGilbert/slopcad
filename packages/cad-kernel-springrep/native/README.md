@@ -63,12 +63,12 @@ Committed sizes (wasm-bindgen 0.2.130, rustc 1.97.1, springrep 2.2.1):
 
 | File                                    | Bytes     |
 | --------------------------------------- | --------- |
-| `artifacts/web/springrep_wasm_bg.wasm`  | 7 927 609 |
-| `artifacts/web/springrep_wasm.js`       | 8 233     |
-| `artifacts/web/springrep_wasm.d.ts`     | 2 557     |
-| `artifacts/node/springrep_wasm_bg.wasm` | 7 927 609 |
-| `artifacts/node/springrep_wasm.js`      | 4 658     |
-| `artifacts/node/springrep_wasm.d.ts`    | 1 093     |
+| `artifacts/web/springrep_wasm_bg.wasm`  | 7 928 550 |
+| `artifacts/web/springrep_wasm.js`       | 8 538     |
+| `artifacts/web/springrep_wasm.d.ts`     | 2 862     |
+| `artifacts/node/springrep_wasm_bg.wasm` | 7 928 550 |
+| `artifacts/node/springrep_wasm.js`      | 4 963     |
+| `artifacts/node/springrep_wasm.d.ts`    | 1 398     |
 | `artifacts/node/package.json`           | 23        |
 
 ### The post-build smoke
@@ -102,6 +102,26 @@ cargo test
 Millimetres everywhere — inputs, volumes (mm³), areas (mm²), bounds,
 deflections. No conversion happens in this wrapper.
 
+## Input magnitude limits
+
+The wrapper caps input magnitudes whose naive acceptance would demand
+unbounded work or memory (sampling and pair-testing grow as 1/deflection
+and N², with no internal floors upstream; on the wasm32 target `usize` is
+32-bit and division counts saturate the cast at 2³²). Every cap is a
+structured `kernel/invalid-input` refusal naming the offending field, its
+value, and the constant:
+
+| Constant                      | Value     | Guards                                                                                                    |
+| ----------------------------- | --------- | --------------------------------------------------------------------------------------------------------- |
+| `PROFILE_MAX_ASPECT_RATIO`    | 1e6       | an ellipse-family segment's `max(radiusX/radiusY, radiusY/radiusX)`                                       |
+| `MAX_PROFILE_CHORD_DIVISIONS` | 1 000 000 | one ellipse-family segment's chord divisions in the loft compatibility tessellation (belt-and-suspenders) |
+| `MAX_HELIX_TURNS`             | 10 000    | `spine.turns` on `sweep.helix` (allocation grows linearly in turns)                                       |
+| `MAX_PATH_SEGMENTS`           | 10 000    | a `sweep.path` chain's segment count (quadratic chord-pair battery)                                       |
+| `MAX_WIRE_STATIONS`           | 10 000    | a `sweep.sweepWire` spine's station count (the same quadratic battery)                                    |
+| `MIN_TESSELLATE_LINEAR_MM`    | 1e-4      | `solid.tessellate`'s `linear` deflection floor                                                            |
+| `MIN_TESSELLATE_ANGULAR_RAD`  | 1e-3      | `solid.tessellate`'s `angular` deflection floor                                                           |
+| `MIN_HIDDENLINE_TOLERANCE_MM` | 1e-4      | `draw.hiddenLines`' sampling `tolerance` floor                                                            |
+
 ## Command protocol
 
 Request:
@@ -120,8 +140,12 @@ dispatch in `catch_unwind`, which catches an unexpected internal panic on
 the native target (where `cargo test` runs) and answers `kernel/numerical`
 with its message; on `wasm32-unknown-unknown` the crate builds with
 `panic = "abort"` (unwind is unavailable on stable for that target), so an
-internal panic there aborts and traps the host — the boundary is a
-native-target safety net, not a wasm guarantee. Solid handles are `u32` ids
+internal panic there lowers to an unreachable trap the host catches as a
+`WebAssembly.RuntimeError` — the instance is NOT torn down, and because
+dispatch runs inside the arena's `with_borrow_mut`, the trap leaves the
+`RefCell` borrow flag set: every subsequent `execute` on the same runtime
+fails identically until the runtime is discarded (the boundary is a
+native-target safety net, not a wasm recovery). Solid handles are `u32` ids
 minted monotonically from 1 and never reused; `solid.dispose` releases one,
 and every op referencing a handle validates it against the arena. Wire
 handles live in a SEPARATE monotonic `u32` space of their own (minted by
@@ -171,8 +195,13 @@ shared structural battery BEFORE any geometry — the contract's
 adapter refines to `kernel/invalid-profile`): an empty loop; non-finite
 coordinates; a zero-length line; a non-positive radius; a zero-sweep arc;
 non-positive semi-axes; a malformed spline (wrong control count,
-coincident endpoints); and endpoint gaps beyond 1e-6 mm, last-to-first
-included. SpringRep's own `normalized()` adds closure, area, and
+coincident endpoints); and endpoint gaps beyond the closure tolerance,
+last-to-first included. The EFFECTIVE closure tolerance is 1e-7 mm —
+aligned with SpringRep's own `tol::LINEAR`, 10× stricter than the
+contract's published 1e-6 battery tolerance — so gaps in (1e-7, 1e-6] are
+refused by the wrapper battery with the precise gap in the message instead
+of slipping through and failing inside SpringRep with the wrong layer's
+closure error. SpringRep's own `normalized()` adds closure, area, and
 self-intersection refusals with its own messages.
 
 Segment naming: the contract carries no names, so segments are named
@@ -416,8 +445,9 @@ The contract's path battery runs BEFORE any geometry, as
 `kernel/path-self-intersecting`): an empty path; a zero-length line; a
 non-positive radius; a zero or over-full (|sweep| > 2π) arc; a non-finite
 field; a first segment that does not start at the local origin (within
-1e-6 mm); an initial tangent that is not +z; an endpoint gap between
-segments (> 1e-6 mm); a tangent discontinuity (kink) at a joint — the
+the 1e-7 mm closure tolerance); an initial tangent that is not +z; an
+endpoint gap between segments (beyond the same 1e-7 mm); a tangent
+discontinuity (kink) at a joint — the
 contract's sweep demands G1, so kinked paths decline (SpringRep's
 sharp-turn legs stay unused, they are not contract shapes); a closed
 ring's wrap-joint kink; and the chord-polyline self-intersection (arcs
@@ -640,7 +670,8 @@ exact on both engines.
   ≠ rigid translation on a curved face; the gate runs inside the shared
   composition, so the replaceFace station move declines the same way).
   No `featureId`: the route names nothing new (moved faces keep their
-  names), so none is accepted.
+  names), so a provided one is DECLINED with `kernel/unsupported`
+  (`step.write`'s discipline — naming nothing is never silently dropped).
   Structured refusals: a non-finite distance and a zero direction are
   input errors (`kernel/invalid-input`; the adapter refines to
   `kernel/invalid-length` / `kernel/invalid-rotation`); ZERO distance and
@@ -665,7 +696,8 @@ exact on both engines.
 - `edit.replaceFace` — the datum-plane re-closing. Args: `solid`, `face`
   (ONE snapshot face ordinal), `plane` (`origin`, world mm — every
   component finite; `normal`, dimensionless, non-zero finite, normalized
-  here). No `featureId` (same reasoning as moveFace). Routes: a PARALLEL
+  here). No `featureId` (same reasoning as moveFace: a provided one is
+  DECLINED with `kernel/unsupported`). Routes: a PARALLEL
   plane (`|n̂_plane·n̂_face| = 1`) is the STATION MOVE — the signed
   distance from the face's plane to the datum plane runs along the
   face's outward normal (the plane is geometric: its normal's own sign
@@ -744,8 +776,9 @@ do.
   the faces as a checked sheet, each keeping its surface, outward normal
   and names; faces sharing an edge in the solid share it in the sheet.
   NO `featureId`: the route keeps the source faces' names and takes no
-  feature parameter, so the wrapper accepts none (naming nothing is
-  never silently dropped).
+  feature parameter, so a provided one is DECLINED with
+  `kernel/unsupported` — exactly `step.write`'s discipline (naming
+  nothing is never silently dropped).
 
 - `sheet.thicken` — args: `sheet` (handle), `front`, `back` (each a
   finite, NON-NEGATIVE thickness along/against the sheet faces' normals,
@@ -761,7 +794,9 @@ do.
 
 - `sheet.flipped` — args: `sheet`. Route: `sheet::flipped` — the same
   faces turned over (outward normals and loops reversed), front becomes
-  back; every measure survives (area exactly).
+  back; every measure survives (area exactly). NO `featureId` (the
+  `sheet.fromFaces` discipline: a provided one is DECLINED with
+  `kernel/unsupported`).
 
 ### `wire.create`
 
@@ -861,19 +896,19 @@ base64 carrier (that wrapping happens adapter-side).
 
 ## Error codes
 
-| Code                     | Source                                              | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kernel/invalid-request` | wrapper                                             | malformed JSON, unparseable argument shape, unknown op                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `kernel/invalid-input`   | SpringRep `InvalidInput`, wrapper guards            | meaningless input (non-positive dimension, zero/non-finite rotation or revolve axis, non-positive scale, unknown solid/wire id, boolean/section arity, non-finite number, bad tessellate deflection, extrude height/direction, revolve angle outside `(0, 2π]`, a degenerate profile/path/loft/wire battery failure, a helix spine battery failure, a profile crossing a revolve or bend axis; the blend/edit family's ordinal batteries — empty/duplicate/negative lists, non-positive sizes, an unknown face/edge ordinal named in the message; a zero blend-fit ("a blend that takes a whole face"), a shell on a body that is not a sheet; the drawing battery — a zero/non-finite eye, an up hint parallel to the eye, a non-positive tolerance, a drawing requested of a sheet) |
-| `kernel/unsupported`     | SpringRep `Unsupported`, wrapper                    | meaningful input this backend does not build (SpringRep's own unsupported surfaces, a profile-op sheet request, a non-zero extrude draft, a tapered helix spine, a curved sweepWire spine, an OBLIQUE `edit.moveFace` displacement, a moveFace / replaceFace-station sweep of a CURVED face — offset ≠ rigid translation — each declining rather than approximating; a `step.write` with a non-null `featureId` (the write names no new feature) and a `step.write` of a sheet (SpringRep's own "… is a sheet …" verbatim); also the `edit.deleteFace` universal decline, and the fallback for future SpringRep error variants)                                                                                                                                                       |
-| `kernel/numerical`       | SpringRep `Numerical` (and a caught internal panic) | a numerical step failed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `kernel/invalid-result`  | SpringRep `InvalidResult`                           | the result would not be a valid closed manifold solid; issues joined with `; `. Also the wrapper's `solid.thicken` post-condition: a closed hollow of zero or unchanged volume (the adapter refines to `kernel/thicken-failed`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `kernel/canceled`        | SpringRep `Canceled`                                | unreachable with this wrapper (no cancelation context is wired)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `kernel/faceop-failed`   | wrapper (the contract's code table)                 | a face operation's RESULT refusal, emitted directly: a zero or face-perpendicular `edit.moveFace` displacement, a `edit.replaceFace` plane at the face's own station / not bounding the replaced face's region (the face's area centroid not strictly on the removed side of the oblique plane) / removing nothing / collapsing the solid                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `kernel/section-empty`   | wrapper (the contract's code table)                 | a section plane the kept side holds nothing of, holds whole, or grazes — no cross-section face exists                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `kernel/step-empty`      | wrapper                                             | a STEP read with NO valid kernel solid: every solid of the file was rejected (the `#id: error` reasons ride the message verbatim) or the file holds none. A PARTIAL read never lands here — its result carries the valid solids and the rejection reasons together                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `kernel/bounds-empty`    | wrapper                                             | bounds requested of the empty solid                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `kernel/arena-exhausted` | wrapper                                             | the solid or wire handle space is exhausted (`u32` ids are minted monotonically and never reused)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Code                     | Source                                              | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kernel/invalid-request` | wrapper                                             | malformed JSON, unparseable argument shape, unknown op                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `kernel/invalid-input`   | SpringRep `InvalidInput`, wrapper guards            | meaningless input (non-positive dimension, zero/non-finite rotation or revolve axis, non-positive scale, unknown solid/wire id, boolean/section arity, non-finite number, bad tessellate deflection (including the magnitude floors above), extrude height/direction, revolve angle outside `(0, 2π]`, a degenerate profile/path/loft/wire battery failure, a helix spine battery failure, a profile crossing a revolve or bend axis; the blend/edit family's ordinal batteries — empty/duplicate/negative lists, non-positive sizes, an unknown face/edge ordinal named in the message; a zero blend-fit ("a blend that takes a whole face"), a shell on a body that is not a sheet; the drawing battery — a zero/non-finite eye, an up hint parallel to the eye, a non-positive or sub-floor tolerance, a drawing requested of a sheet) |
+| `kernel/unsupported`     | SpringRep `Unsupported`, wrapper                    | meaningful input this backend does not build (SpringRep's own unsupported surfaces, a profile-op sheet request, a non-zero extrude draft, a tapered helix spine, a curved sweepWire spine, an OBLIQUE `edit.moveFace` displacement, a moveFace / replaceFace-station sweep of a CURVED face — offset ≠ rigid translation — each declining rather than approximating; a `step.write` with a non-null `featureId` (the write names no new feature) and a `step.write` of a sheet (SpringRep's own "… is a sheet …" verbatim); a provided `featureId` on the other featureless ops — `sheet.fromFaces`, `sheet.flipped`, `edit.moveFace`, `edit.replaceFace` (the same discipline); also the `edit.deleteFace` universal decline, and the fallback for future SpringRep error variants)                                                      |
+| `kernel/numerical`       | SpringRep `Numerical` (and a caught internal panic) | a numerical step failed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `kernel/invalid-result`  | SpringRep `InvalidResult`                           | the result would not be a valid closed manifold solid; issues joined with `; `. Also the wrapper's `solid.thicken` post-condition: a closed hollow of zero or unchanged volume (the adapter refines to `kernel/thicken-failed`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `kernel/canceled`        | SpringRep `Canceled`                                | unreachable with this wrapper (no cancelation context is wired)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `kernel/faceop-failed`   | wrapper (the contract's code table)                 | a face operation's RESULT refusal, emitted directly: a zero or face-perpendicular `edit.moveFace` displacement, a `edit.replaceFace` plane at the face's own station / not bounding the replaced face's region (the face's area centroid not strictly on the removed side of the oblique plane) / removing nothing / collapsing the solid                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `kernel/section-empty`   | wrapper (the contract's code table)                 | a section plane the kept side holds nothing of, holds whole, or grazes — no cross-section face exists                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `kernel/step-empty`      | wrapper                                             | a STEP read with NO valid kernel solid: every solid of the file was rejected (the `#id: error` reasons ride the message verbatim) or the file holds none. A PARTIAL read never lands here — its result carries the valid solids and the rejection reasons together                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `kernel/bounds-empty`    | wrapper                                             | bounds requested of the empty solid                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `kernel/arena-exhausted` | wrapper                                             | the solid or wire handle space is exhausted (`u32` ids are minted monotonically and never reused)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 The TS adapter refines these into the contract's specific codes
 (`kernel/invalid-length`, `kernel/invalid-rotation`, `kernel/solid-not-owned`,
