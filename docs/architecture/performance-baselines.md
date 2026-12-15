@@ -220,10 +220,12 @@ sessions, previews, perf, standalone viewer) moved every startup- and
 kernel-touching number, so the budgets were re-baselined with the
 sanctioned mode — two full `PERF_BASELINE=1 pnpm test:perf` runs on the
 same machine class as every row above, medians repeatable within noise
-(every changed row below agrees across the two runs to ≤ 6 %, the
-single-sample metrics to ≤ 5 %). The enforcing gate then ran green on
-the new budgets. Nothing is aspirational: each new budget follows the
-Phase 29 rationale discipline (≥ ~2.35× the median, ≥ ~1.75× the widest
+(every changed row below agrees across the two runs to ≤ 6 % — the one
+exception `op.solid.subtract.roundTripMs`, 1.0 / 1.1 ms, a +10 % swing
+that is just 0.1 ms quantization at sub-millisecond scale, benign —
+with the single-sample metrics to ≤ 5 %). The enforcing gate then ran
+green on the new budgets. Nothing is aspirational: each new budget follows
+the Phase 29 rationale discipline (≥ ~2.35× the median, ≥ ~1.75× the widest
 observed p90, rounded), with the unchanged rows keeping their recorded
 budgets because the flip does not move them.
 
@@ -270,7 +272,8 @@ simulation probes and did not move (228 / 33.6 / 905–957 against the
 recorded 750 / 150 / 2000). The round-trip family's springrep profile:
 cheap queries (volume/area/bounds ≈ manifold-class), heavier exact B-rep
 constructions (subtract 10× manifold, tessellate 4.7×, chain 2.1×) —
-the honest cost of exact geometry, still 6× under the chain's budget.
+the honest cost of exact geometry, still ~2.8× under the chain's
+budget.
 
 The latency decomposition's conclusion survives the flip unchanged: the
 CAD data plane costs ~3.6 ms of a ~16.6 ms end-to-end update; the system

@@ -1323,13 +1323,19 @@ test("s08b the default route renders the helix", async ({
       }),
     );
     // SpringRep's exact helical sweep lands at the screw anchor exactly
-    // (its adapter suite pins this fixture there), so the default route's
-    // document sum rides the EXACT value, not the OCCT ruled band.
+    // (its adapter suite pins this fixture there to 1e-9), so the default
+    // route's document sum rides the EXACT value, not the OCCT ruled
+    // band — at a band that still discriminates: the document sum is
+    // ≈ 22119.38 mm³, against which the ruled helix's 1.0362 mm³
+    // deviation is only 4.685e-5 relative, so any band ≥ ~4.5e-5 would
+    // pass a ruled regression. The 1e-5 band clears the legitimate error
+    // (~2.3e-8 relative from toFixed(3) at this magnitude plus the 1e-7
+    // backend exactness pin) with margin while failing the ruled value.
     const helixDocument = BOOT_PLATE_VOLUME + SWEEP_VOLUME + HELIX_EXACT;
     expect(
       Math.abs(helical - helixDocument) / helixDocument,
       `helical ${String(helical)} vs derived ${String(helixDocument)}`,
-    ).toBeLessThan(2e-3);
+    ).toBeLessThan(1e-5);
     await expect(page.locator("#workbench-complete-error")).toHaveText("");
     const helixTimeline = await readTimeline(page, COMPLETE_ROOT);
     expect(

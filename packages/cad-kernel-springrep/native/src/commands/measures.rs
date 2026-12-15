@@ -11,6 +11,19 @@ use crate::arena::Arena;
 use crate::error::{KernelError, codes};
 use crate::protocol::parse_args;
 
+/// The smallest `solid.tessellate` linear deflection (mm) the wrapper
+/// accepts: upstream `MeshOptions` samples scale as 1/deflection with no
+/// internal step floor on degenerate pole edges, so a 1e-9 mm deflection
+/// demands ~6.3e10 samples — tens of GB on the wasm32 target. 1e-4 mm is a
+/// hundred-thousandth of SpringRep's `tol::MODEL_SIZE = 1000 mm`, already
+/// beyond display usefulness.
+const MIN_TESSELLATE_LINEAR_MM: f64 = 1e-4;
+
+/// The smallest `solid.tessellate` angular deflection (rad) the wrapper
+/// accepts — the same 1/deflection sampling arithmetic as the linear floor:
+/// 1e-9 rad ≈ 6.3e9 samples ≈ ~34 GB on wasm32.
+const MIN_TESSELLATE_ANGULAR_RAD: f64 = 1e-3;
+
 /// The single-solid reference every reader takes.
 #[derive(Deserialize)]
 struct SolidArgs {
@@ -83,8 +96,18 @@ pub fn tessellate(arena: &mut Arena, args: &Value) -> Result<Value, KernelError>
     if linear <= 0.0 {
         return Err(KernelError::invalid_input("linear must be positive"));
     }
+    if linear < MIN_TESSELLATE_LINEAR_MM {
+        return Err(KernelError::invalid_input(format!(
+            "linear deflection {linear} mm is below the floor MIN_TESSELLATE_LINEAR_MM = {MIN_TESSELLATE_LINEAR_MM} (sampling grows as 1/deflection with no internal floor)"
+        )));
+    }
     if angular <= 0.0 {
         return Err(KernelError::invalid_input("angular must be positive"));
+    }
+    if angular < MIN_TESSELLATE_ANGULAR_RAD {
+        return Err(KernelError::invalid_input(format!(
+            "angular deflection {angular} rad is below the floor MIN_TESSELLATE_ANGULAR_RAD = {MIN_TESSELLATE_ANGULAR_RAD} (sampling grows as 1/deflection with no internal floor)"
+        )));
     }
     let brep = arena.get(args.solid)?;
     let mesh = springrep_tessellate(brep, &MeshOptions::new(linear, angular))?;

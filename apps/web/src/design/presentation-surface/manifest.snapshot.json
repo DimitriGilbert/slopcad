@@ -1431,6 +1431,7 @@
           "value": "polite",
           "files": [
             "apps/web/src/cad-projects/ProjectWorkbenchPage.tsx",
+            "apps/web/src/cad-workbench/CompleteWorkbenchPage.tsx",
             "apps/web/src/cad-workbench/SketchMode.tsx",
             "apps/web/src/cad-workbench/share-viewer-bar.tsx",
             "apps/web/src/viewer/ViewerSurface.tsx",
@@ -8091,6 +8092,12 @@
           "value": "workbench-hole",
           "files": [
             "apps/web/src/cad-workbench/CadWorkbenchPage.tsx"
+          ]
+        },
+        {
+          "value": "workbench-kernel-announcement",
+          "files": [
+            "apps/web/src/cad-workbench/CompleteWorkbenchPage.tsx"
           ]
         },
         {

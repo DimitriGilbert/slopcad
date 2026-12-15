@@ -14,9 +14,13 @@
  * ONE kernel (`createWorkerServer({ kernel })`), and the kernel feature
  * bridge runs against exactly ONE kernel instance per run
  * (`createKernelFeatureExecutor` — "use one kernel per bridge (and per
- * run)"). So the honest answer is a SINGLE-KERNEL CHAIN on the one kernel
- * that implements every stage: the OpenCascade worker (the /worker-fillet
- * precedent's entry). Every stage here is a kernel-neutral
+ * run)"). So the honest answer is a SINGLE-KERNEL CHAIN on the OpenCascade
+ * worker (the /worker-fillet precedent's entry) — pinned deliberately for
+ * its history-based persistent identities (the `occt-name/1` references
+ * the pick mints — "The fillet edges" below), NOT because it is uniquely
+ * capable: the default SpringRep kernel also implements every stage the
+ * chain needs (extrude, revolve, helixSweep, subtract, topology, fillet,
+ * the measurements). Every stage here is a kernel-neutral
  * `ComputationContext` request (`solid.extrude`, `solid.subtract`,
  * `solid.topology`, `solid.fillet`, the measurement trio) the OCCT worker
  * serves through the same operation matrix the Manifold worker does — the

@@ -21,12 +21,18 @@
  * answer, a shape-violating payload, or a throw out of the WASM seam all
  * surface as the structured `kernel/numerical` wire-error shape (the
  * wrapper's own unexpected-internal-state code), with the detail carried
- * verbatim. The boundary is therefore total: the only failures it cannot
- * represent are a trapped (aborted) WASM instance, which kills the host
- * thread by construction (`panic = "abort"` on wasm32 — see the crate
- * docs), and {@link springrepVersion}, whose build-pinned constant has no
- * error shape to answer with and throws a descriptive `Error` on a
- * corrupted instance.
+ * verbatim. The boundary is therefore total for everything short of a
+ * trap: on wasm32 `panic = "abort"` lowers to an unreachable instruction
+ * the host CATCHES as a `WebAssembly.RuntimeError`, which the catch above
+ * answers as the structured `kernel/numerical` transport failure — but
+ * because the wrapper's `dispatch` runs inside the arena's
+ * `with_borrow_mut`, the trap leaves the `RefCell` borrow flag set, and
+ * every subsequent command on the memoized runtime fails identically with
+ * `kernel/numerical` until the runtime is discarded: the message text
+ * carries the RuntimeError's signature, but no programmatic signal or
+ * recovery exists ({@link springrepVersion}, whose build-pinned constant
+ * has no error shape to answer with, still throws a descriptive `Error`
+ * on a corrupted instance).
  *
  * {@link executeSpringrepCommand} is the async form — the same round trip
  * resolved into a `Promise`. The kernel contract's methods are

@@ -11,8 +11,10 @@
  * - **Corner fillets** — the footprint's corners are TRUE rounded
  *   corners, built as arcs in the extruded profile (the public profile
  *   extrusion), so they are kernel-neutral by construction. Top-edge
- *   fillets are deliberately not attempted: the shipped kernels declare
- *   `fillet: false` (probed, see cad-kernel's capability docs).
+ *   fillets are deliberately not attempted so the component builds on
+ *   every shipped kernel: only the mesh backends (manifold, jscad)
+ *   declare `fillet: false` — springrep, occt, and fake declare it
+ *   true (see cad-kernel's capability docs).
  * - **Lid fit** — the lid is a PLUG: it undercuts the cavity by the total
  *   sliding clearance `lidFitClearanceMm` on the diameter (0.2 mm/side
  *   pair by default), with its corner radius the cavity's minus the same

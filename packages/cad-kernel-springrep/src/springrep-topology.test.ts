@@ -65,6 +65,7 @@ import {
   unwrapKernelResult,
 } from "@slopcad/cad-kernel";
 import { describe, expect, it } from "vitest";
+import type { SpringrepTopology } from "./springrep-commands";
 
 import {
   createSpringrepKernel,
@@ -73,6 +74,7 @@ import {
 import {
   SPRINGREP_NAME_SCHEMA,
   springrepRankDuplicateNames,
+  springrepSnapshot,
   springrepTopologyView,
 } from "./springrep-topology";
 
@@ -83,6 +85,55 @@ const IDENTITY_PLACEMENT: ProfilePlacementInput = {
 };
 
 const plateBody = createBodyId("body_topo_plate");
+
+/**
+ * Asserts every numeric leaf of one snapshot entity's geometry is finite
+ * and that no present leaf is `undefined` — the local half of the
+ * round-trip test's teeth. The JSON-form equality below cannot catch
+ * either defect on its own: JSON.stringify renders NaN/Infinity as
+ * `null`, drops undefined object keys, and nulls undefined array
+ * elements, and it does so identically on both sides of the comparison,
+ * so a broken leaf would ride through as an equal-but-corrupted pair.
+ * This walk is what fails it (modulo ±0, the protocol's only legitimate
+ * canonicalization, which JSON also normalizes). A present-but-undefined
+ * leaf counts as corruption: the producer omits undocumented fields
+ * entirely rather than setting them to undefined, so a visited key whose
+ * value is undefined means the descriptor data went bad.
+ */
+function assertAllGeometryLeavesFinite(
+  geometry: TopologySnapshot["entities"][number]["geometry"],
+  label: string,
+): void {
+  const walk = (value: unknown, path: string): void => {
+    // `Object.entries` visits only present keys, so reaching here with
+    // undefined means a present-but-undefined leaf (or an explicitly
+    // undefined array element) — corruption JSON.stringify would drop or
+    // null identically on both sides of the comparison.
+    if (value === undefined) {
+      throw new Error(
+        `${label}: geometry leaf ${path} is undefined (the contract promises no undefined leaves in outputs).`,
+      );
+    }
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) {
+        throw new Error(
+          `${label}: geometry leaf ${path} is ${String(value)} (the contract promises no NaN/Infinity in outputs).`,
+        );
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach((entry, index) => walk(entry, `${path}[${String(index)}]`));
+      return;
+    }
+    if (typeof value === "object" && value !== null) {
+      for (const [key, entry] of Object.entries(value)) {
+        walk(entry, `${path}.${key}`);
+      }
+    }
+  };
+  walk(geometry, "geometry");
+}
 
 function box(
   kernel: SpringrepKernel,
@@ -774,7 +825,49 @@ describe("springrep topology snapshots (phase 2d)", () => {
       // Geometry crosses as its JSON form — JSON canonicalizes −0 to 0,
       // so the wire form is compared against the local geometry's own
       // JSON form (the wire carries exactly that, no more and no less).
+      // The walk gives the equality its teeth: JSON.stringify nulls (or
+      // drops) non-finite and undefined leaves identically on both sides,
+      // so such a leaf would ride through the comparison as an
+      // equal-but-corrupted pair — the walk is what fails it first.
+      assertAllGeometryLeavesFinite(
+        local.geometry,
+        `entity ${String(local.ordinal)} (${local.kind})`,
+      );
       expect(wire.geometry).toEqual(JSON.parse(JSON.stringify(local.geometry)));
     }
+  });
+
+  it("mints a null identity for an edge with no adjacent faces", () => {
+    // The identity derivation is driven from the wire's validated shapes,
+    // so the empty-faces edge is pinned at the derivation itself: an edge
+    // whose `faces` list is empty carries no name material, and its
+    // identity must be NULL — an empty-string identity would be a
+    // fabricated name no rebuild can reproduce (the OCCT twin's
+    // `base === ""` guard; the faces/vertices branches of the same
+    // derivation already answer null for their unnamed cases).
+    const topology: SpringrepTopology = {
+      faces: [
+        {
+          ordinal: 0,
+          names: ["box.start"],
+          area: 100,
+          centroid: [0, 0, 0],
+        },
+      ],
+      edges: [{ ordinal: 0, length: 10, faces: [], vertices: [0] }],
+      vertices: [{ ordinal: 0, position: [0, 0, 0] }],
+    };
+    const snapshot = springrepSnapshot(topology, [0, 0, 0], {
+      bodyId: plateBody,
+      regeneration: 1,
+    });
+    const edge = snapshot.entities.find((entity) => entity.kind === "edge");
+    expect(edge).toBeDefined();
+    expect(edge?.identity).toBeNull();
+    // The named face of the same snapshot still mints its identity — the
+    // null is the empty-faces derivation, not a systemic refusal.
+    const face = snapshot.entities.find((entity) => entity.kind === "face");
+    expect(face?.identity).not.toBeNull();
+    expect(face?.identity?.data.name).toBe("box.start");
   });
 });

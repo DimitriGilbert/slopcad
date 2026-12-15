@@ -15,10 +15,17 @@
  * configuration switcher's (`@slopcad/ui` cad-configuration-panel): a
  * `role="radiogroup"` fieldset with an sr-only legend and one native
  * radio per kernel, so arrow-key navigation and the checked state come
- * from the platform, not a roving-tabindex imitation.
+ * from the platform, not a roving-tabindex imitation. The sr-only radios
+ * cannot paint a focus ring, so each chip's label wears the product's
+ * `has-[:focus-visible]:outline-*` treatment (the configuration panel's
+ * file-input precedent); and because the host's keyed remount unmounts
+ * the radiogroup on every switch, the host's pending-focus flag
+ * (`pendingFocusRef`) restores the keyboard place onto the newly checked
+ * radio — the page-level live region announces the switch itself.
  */
 
-import type { ReactElement } from "react";
+import { useEffect, useRef } from "react";
+import type { ReactElement, RefObject } from "react";
 import type { FixtureSessionBackendId } from "../render-fixture/session-backend";
 
 /** One selectable kernel: its boot id, label, truthful one-liner. */
@@ -77,14 +84,41 @@ export interface KernelSelectorProps {
   readonly onChange: (next: FixtureSessionBackendId) => void;
   /** The fieldset's element id (label wiring; optional). */
   readonly id?: string;
+  /**
+   * The host's pending-focus flag, consumed exactly once on THIS mount:
+   * a kernel switch unmounts the focused control (the host's keyed
+   * remount), so the host raises the flag in the same handler that
+   * switches the kernel and this remounted selector restores the
+   * keyboard place — `focus()` on its checked radio — then clears the
+   * flag. Absent or still `false` on the initial mount, the page's first
+   * boot never steals focus.
+   */
+  readonly pendingFocusRef?: RefObject<boolean>;
 }
 
 /** The radiogroup: one dim caption, one native radio per kernel. */
 export function KernelSelector({
   id,
   onChange,
+  pendingFocusRef,
   value,
 }: KernelSelectorProps): ReactElement {
+  // The checked input of THIS mount. Refs commit before effects, so the
+  // mount effect below always sees the radio that `value` checked.
+  const checkedRadioRef = useRef<HTMLInputElement | null>(null);
+
+  // Focus restoration, exactly once per mount: when the host flagged an
+  // explicit kernel switch, the keyed remount has already dropped the
+  // user's place — take it back onto the newly checked radio, then clear
+  // the flag so no later mount ever acts on a stale request.
+  useEffect(() => {
+    if (pendingFocusRef?.current !== true) {
+      return;
+    }
+    pendingFocusRef.current = false;
+    checkedRadioRef.current?.focus();
+  }, [pendingFocusRef]);
+
   return (
     <fieldset
       aria-label="Geometry kernel"
@@ -101,7 +135,7 @@ export function KernelSelector({
         const active = option.id === value;
         return (
           <label
-            className={`flex h-5 cursor-pointer items-center rounded-sm border px-1.5 leading-none transition-colors duration-(--dur-state) ${
+            className={`flex h-5 cursor-pointer items-center rounded-sm border px-1.5 leading-none transition-colors duration-(--dur-state) has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-(--focus) ${
               active
                 ? "border-rule bg-well ink"
                 : "border-transparent ink-dim hover:bg-well"
@@ -119,6 +153,7 @@ export function KernelSelector({
               onChange={() => {
                 onChange(option.id);
               }}
+              ref={active ? checkedRadioRef : undefined}
               type="radio"
               value={option.id}
             />

@@ -174,7 +174,13 @@ fn plate_with_through_bore_measures_exactly() {
 
     let area_result = run_ok(json!({ "op": "measure.area", "args": { "solid": cut } }));
     let area = area_result["value"].as_f64().expect("area is a number");
-    assert!(area >= 2.0 * 60.0 * 40.0, "area {area} covers both large faces");
+    // The exact closed form: two pierced 60×40 faces, four 8-tall walls, and
+    // the bore's 2π·12·8 cylindrical wall (a dropped OR double-counted bore
+    // wall moves this by ±192π ≈ 603 mm²).
+    let expected_area = 2.0 * (60.0 * 40.0 - std::f64::consts::PI * 12.0 * 12.0)
+        + 2.0 * (60.0 + 40.0) * 8.0
+        + 2.0 * std::f64::consts::PI * 12.0 * 8.0;
+    assert_close(area, expected_area, "plate-with-bore area");
 
     let faces_result = run_ok(json!({ "op": "solid.faceCount", "args": { "solid": cut } }));
     assert_eq!(faces_result["faces"], 7);
@@ -215,6 +221,45 @@ fn tessellation_is_a_valid_indexed_soup() {
     }
     assert_eq!(min, [0.0, 0.0, 0.0]);
     assert_eq!(max, [30.0, 20.0, 10.0]);
+}
+
+#[test]
+fn tessellate_deflections_below_the_floors_refuse() {
+    let solid = make_box(30.0, 20.0, 10.0);
+    // Sampling grows as 1/deflection with no internal floor (1e-9 angular ≈
+    // 6.3e9 samples ≈ ~34 GB on wasm32), so degenerate deflections are
+    // refused by name — the value and the floor both in the message.
+    let error = run_err(json!({
+        "op": "solid.tessellate",
+        "args": { "solid": solid, "linear": 1e-9, "angular": 0.1 },
+    }));
+    assert_eq!(error["code"], "kernel/invalid-input", "{error}");
+    let message = error["message"].as_str().expect("message");
+    assert!(
+        message.contains("linear") && message.contains("0.0001"),
+        "the message names the linear floor: {message}"
+    );
+
+    let error = run_err(json!({
+        "op": "solid.tessellate",
+        "args": { "solid": solid, "linear": 0.1, "angular": 1e-9 },
+    }));
+    assert_eq!(error["code"], "kernel/invalid-input", "{error}");
+    let message = error["message"].as_str().expect("message");
+    assert!(
+        message.contains("angular") && message.contains("0.001"),
+        "the message names the angular floor: {message}"
+    );
+
+    // The adapter-pinned defaults sit comfortably above the floors.
+    let result = run_ok(json!({
+        "op": "solid.tessellate",
+        "args": { "solid": solid, "linear": 0.1, "angular": 0.1 },
+    }));
+    assert!(
+        !result["positions"].as_array().expect("positions").is_empty(),
+        "the pinned defaults tessellate"
+    );
 }
 
 #[test]

@@ -317,13 +317,20 @@ test("helix on the default SpringRep workbench commits to the screw volume", asy
 
   // The default kernel BUILDS the feature: SpringRep's exact helical
   // sweep lands at the derived screw anchor exactly (its adapter suite
-  // pins this same fixture at 198π), so the settled volume is judged
-  // against the EXACT value — the band carries only display rounding.
+  // pins this same fixture at 198π to 1e-9), so the settled volume is
+  // judged against the EXACT value in a band that discriminates: the
+  // ruled construction (the OCCT station rule, sin(0.1)/0.1) deviates
+  // 1.6658e-3 relative and FAILS the 1.5e-3 band, while legitimate error
+  // (~1e-6 relative: toFixed(3) display rounding ≈ 8e-7 at this volume
+  // plus the backend's 1e-7 exactness pin) passes with three orders of
+  // margin — the old 2e-3 band was ~2500× wider than display rounding
+  // requires and exactly wide enough to also carry the ruled band it
+  // claimed to have dropped.
   const volume = await waitForSettledScene(page, DEFAULT_ROOT, {
     afterDispatch: before,
   });
   expect(
-    volumeNear(Number(volume), HELIX_EXACT, 2e-3),
+    volumeNear(Number(volume), HELIX_EXACT, 1.5e-3),
     `helical ${volume} vs derived ${String(HELIX_EXACT)}`,
   ).toBe(true);
 

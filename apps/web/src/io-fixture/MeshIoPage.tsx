@@ -63,12 +63,17 @@
  * (the binding's XCAF layer is unbound), never a parametric feature.
  *
  * The Phase 21.4 STEP export extends the export side with one honest
- * caveat: STEP export is OpenCascade-ONLY, and the source plate is
- * Manifold-built — a Manifold solid cannot cross into the OCCT worker. The
- * Export STEP button therefore REBUILDS the same plate on the OCCT worker
- * through the worker protocol's own operations and exports it with
- * `step.export` (see `./io-step`'s design decision); the held bytes are a
- * real deterministic STEP file offered as a `plate.step` download, and
+ * caveat: the source plate is SpringRep-built — the fixture session boots
+ * the DEFAULT backend (`fixture-session` resolves `"springrep"`) — and
+ * while SpringRep implements STEP import and export too, the OCCT pin
+ * here is the same capability-driven one the exchange surface already
+ * documents on `bootOcctWorker`: BREP and IGES exist only on OCCT, so the
+ * STEP route is pinned there alongside them rather than split across
+ * kernels. The Export STEP button therefore REBUILDS the same plate on
+ * the OCCT worker through the worker protocol's own operations and
+ * exports it with `step.export` (see `./io-step`'s design decision); the
+ * held bytes are a real deterministic STEP file offered as a `plate.step`
+ * download, and
  * Import held STEP round-trips them through the same import flow as an
  * upload — a full OCCT export→import cycle through the browser. Machine
  * surface: `data-export-step-bytes` / `data-export-step-solids`; failures
@@ -349,8 +354,12 @@ export function MeshIoPage(): ReactElement {
 
   /**
    * The Phase 21.4 path: rebuild the source plate's geometry on the OCCT
-   * worker (STEP export is OpenCascade-only; the Manifold source cannot
-   * cross kernels) and hold the exported deterministic STEP bytes.
+   * worker and hold the exported deterministic STEP bytes. The plate
+   * itself is SpringRep-built (the fixture session boots the DEFAULT
+   * backend), and STEP exchange is not OCCT's alone — the OCCT pin is the
+   * exchange surface's capability-driven choice: BREP and IGES exist only
+   * on OCCT, and the STEP route rides there alongside them (see
+   * `bootOcctWorker`).
    */
   const exportStepBytes = (): void => {
     if (stepExportPending) return;
@@ -738,8 +747,9 @@ export function MeshIoPage(): ReactElement {
           BREP solids in canonical millimetres; the solids tessellate over the
           worker protocol and render below like any mesh body (no names, colors,
           or history survive — the binding carries geometry and units only).
-          STEP export (Phase 21.4) is OpenCascade-only, so the button rebuilds
-          the source plate on the OCCT worker and exports it there — the held
+          STEP export (Phase 21.4) runs on the OCCT worker — pinned there
+          alongside BREP and IGES, which only that kernel serves — so the button
+          rebuilds the source plate on the worker and exports it there; the held
           plate.step is that rebuild's deterministic file, importable below. The
           Phase 21.5 paths keep parity: Export BREP rebuilds the same plate and
           exports OCCT's native form (`brep.export`), and a `.brep` file imports

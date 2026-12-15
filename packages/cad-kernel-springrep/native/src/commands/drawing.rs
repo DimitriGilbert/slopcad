@@ -53,6 +53,12 @@ const UP_PARALLEL_EPSILON: f64 = 1e-9;
 /// tightens the walk of curved geometry.
 const DEFAULT_TOLERANCE: f64 = 1e-3;
 
+/// The smallest sampling tolerance (mm) the wrapper accepts: SpringRep's
+/// stroke walk samples scale as 1/tolerance with no internal floor, so a
+/// degenerate tolerance would spend unbounded work walking one stroke
+/// (the same 1/deflection arithmetic the tessellate floors guard against).
+const MIN_HIDDENLINE_TOLERANCE_MM: f64 = 1e-4;
+
 /// One chain point's sheet coordinates: `(u, v) = (p·right, p·up)`, model
 /// millimetres on the view plane.
 type SheetPoint = [f64; 2];
@@ -143,6 +149,11 @@ pub fn hidden_lines(arena: &mut Arena, args: &Value) -> Result<Value, KernelErro
             if value <= 0.0 {
                 return Err(KernelError::invalid_input(format!(
                     "tolerance must be a strictly positive length, got {value}"
+                )));
+            }
+            if value < MIN_HIDDENLINE_TOLERANCE_MM {
+                return Err(KernelError::invalid_input(format!(
+                    "tolerance {value} mm is below the floor MIN_HIDDENLINE_TOLERANCE_MM = {MIN_HIDDENLINE_TOLERANCE_MM} (stroke sampling grows as 1/tolerance with no internal floor)"
                 )));
             }
             value

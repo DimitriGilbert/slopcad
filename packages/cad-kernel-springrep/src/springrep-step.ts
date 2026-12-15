@@ -241,9 +241,13 @@ export function opensLikeStep(text: string): boolean {
  * The import's structural pre-gates, run BEFORE any wire traffic — the
  * OCCT twin's classification driver over the byte input: empty →
  * `empty`; undecodable bytes or a missing ISO header → `malformed`.
- * Returns the decoded text on success (lenient decoding classifies only;
- * the wrapper receives the text the bytes decode to, replacement
- * characters having already been refused above).
+ * Returns the decoded text on success, a leading byte-order mark
+ * STRIPPED (the structural gate above tolerates one, but the wrapper's
+ * lexer judges byte 0 itself — a BOM-prefixed file must import like its
+ * BOM-less twin, not die as `step-import/truncated`). Lenient decoding
+ * classifies only: any replacement character in the decoded text —
+ * including ones after a valid header — is refused here, so the wrapper
+ * never receives string payloads riding on undecodable bytes.
  */
 export function classifyStepBytes(
   bytes: Uint8Array,
@@ -269,7 +273,16 @@ export function classifyStepBytes(
       ),
     );
   }
-  return ok(decoded);
+  if (decoded.includes("\uFFFD")) {
+    return fail(
+      stepImportError(
+        STEP_IMPORT_ERROR_CODES.malformed,
+        "The input is not decodable text, so it cannot be ISO-10303-21 STEP data.",
+        bytes,
+      ),
+    );
+  }
+  return ok(decoded.startsWith("\uFEFF") ? decoded.slice(1) : decoded);
 }
 
 /**

@@ -424,9 +424,9 @@ export function faceAnchorSurface(
  * session default its booted worker entry hosts (see `./session-backend`
  * for the pinned declarations). The OCCT option exists for compositions
  * whose feature vocabulary needs the surface-op family or BREP/IGES
- * exchange SpringRep honestly declines, and the Manifold option stays for
- * the established fixtures and baselines that pin it explicitly
- * (byte-determinism).
+ * exchange SpringRep honestly declines; a baseline needing Manifold
+ * byte-determinism must pin `"manifold"` explicitly, and none currently
+ * do.
  */
 export type FixtureSessionBackend = "springrep" | "manifold" | "occt";
 
@@ -528,9 +528,10 @@ function sceneDispatchFailure(
 export interface BootRenderFixtureSessionOptions {
   /**
    * The worker backend to boot; the default `"springrep"` is the session
-   * boot of the Phase 3 default flip (see `./session-backend`). The
-   * established fixtures and baselines that pin Manifold pass
-   * `"manifold"` explicitly, so their byte-determinism does not move.
+   * boot of the Phase 3 default flip (see `./session-backend`). A
+   * baseline needing Manifold byte-determinism must pass `"manifold"`
+   * explicitly (or navigate with `?kernel=manifold`) — none currently
+   * do.
    */
   readonly backend?: FixtureSessionBackend;
   /**

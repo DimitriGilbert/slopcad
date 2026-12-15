@@ -321,10 +321,10 @@ fn a_cylinder_side_view_draws_its_two_grazing_generators_exactly() {
 
     // A tighter tolerance redraws the same exact geometry (the sampling
     // only densifies curved strokes; the bounds and generator stations
-    // stay put).
+    // stay put). Half the default, still above the sampling floor.
     let fine = run_ok(json!({
         "op": "draw.hiddenLines",
-        "args": { "solid": solid, "eye": [1.0, 0.0, 0.0], "up": [0.0, 0.0, 1.0], "tolerance": 1e-5 },
+        "args": { "solid": solid, "eye": [1.0, 0.0, 0.0], "up": [0.0, 0.0, 1.0], "tolerance": 5e-4 },
     }));
     let ((min_u, min_v), (max_u, max_v)) = bounds_of(&fine);
     assert_point_close((min_u, min_v), (-5.0, 0.0), "fine-tolerance bounds min2");
@@ -421,6 +421,31 @@ fn the_input_battery_refuses_structured() {
             "args": { "solid": solid, "eye": [0.0, 0.0, 1.0], "tolerance": tolerance },
         }));
         assert_eq!(error["code"], "kernel/invalid-input", "a non-positive tolerance refuses");
+    }
+
+    // A strictly positive tolerance below the sampling floor refuses too
+    // (stroke sampling grows as 1/tolerance with no internal floor), with
+    // the value and the floor in the message; the absent-tolerance default
+    // sits far above the floor and draws.
+    {
+        let error = run_err(json!({
+            "op": "draw.hiddenLines",
+            "args": { "solid": solid, "eye": [0.0, 0.0, 1.0], "tolerance": 1e-300 },
+        }));
+        assert_eq!(error["code"], "kernel/invalid-input", "a sub-floor tolerance refuses: {error}");
+        let message = error["message"].as_str().expect("message");
+        assert!(
+            message.contains("tolerance") && message.contains("0.0001"),
+            "the message names the floor: {message}"
+        );
+        let drawn = run_ok(json!({
+            "op": "draw.hiddenLines",
+            "args": { "solid": solid, "eye": [0.0, 0.0, 1.0] },
+        }));
+        assert!(
+            !drawn["visible"].as_array().expect("visible").is_empty(),
+            "the default tolerance draws the box"
+        );
     }
 
     let error = run_err(json!({

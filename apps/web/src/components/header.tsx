@@ -70,11 +70,27 @@ export default function Header() {
   if (selfChromed) return null;
   if (embeddedViewer(location.pathname, location.search)) return null;
 
+  /**
+   * Primary destinations. Only the Workbench entry carries `search: true`:
+   * a plain Link navigates with no destination search, the router's search
+   * middleware then discards the inherited one, and the workbench route's
+   * `validateSearch` re-defaults `?kernel=` to `springrep` — silently
+   * rebooting a kernel the user had switched (e.g. `?kernel=manifold`
+   * lost on the away-and-back trip). With `search: true`, a navigation
+   * from a URL that already carries `?kernel=` preserves it.
+   *
+   * Accepted residual: navigating to the workbench from a page whose URL
+   * carries no `?kernel` (e.g. Home) still boots the default — preserving
+   * the kernel across kernel-less hops would need session-level
+   * persistence or removing the `validateSearch` default, both out of
+   * scope here. The other links stay plain (no cross-route search
+   * propagation).
+   */
   const links = [
     { to: "/", label: "Home" },
     { to: "/dashboard", label: "Dashboard" },
     { to: "/projects", label: "Projects" },
-    { to: "/workbench-complete", label: "Workbench" },
+    { to: "/workbench-complete", label: "Workbench", search: true },
     { to: "/docs", label: "Docs" },
   ] as const;
 
@@ -95,7 +111,7 @@ export default function Header() {
           aria-label="Primary"
           className="hidden items-center gap-(--gap-tight) sm:flex"
         >
-          {links.map(({ to, label }) => (
+          {links.map(({ to, label, ...options }) => (
             <Link
               key={to}
               activeOptions={{ exact: to === "/" }}
@@ -105,6 +121,7 @@ export default function Header() {
                   "flex h-(--tool-h) items-center rounded-sm border-b-2 border-b-select-edge px-2 text-ui font-medium ink focus-instrument",
               }}
               to={to}
+              {...("search" in options ? { search: true } : {})}
             >
               {label}
             </Link>

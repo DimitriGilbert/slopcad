@@ -642,6 +642,40 @@ fn path_profile_pinched_through_a_bend_declines() {
     expect_code(&error, "kernel/invalid-input", "the profile must not cross the bend axis");
 }
 
+#[test]
+fn path_segment_count_beyond_the_cap_refuses_and_a_thousand_pass() {
+    // A collinear +z chain of 10_001 straight segments (0.01 mm each): every
+    // structural rule holds, but the quadratic chord self-intersection
+    // battery would try ~5e7 non-adjacent pairs, so the count cap refuses
+    // first, naming the count and the cap.
+    let over_cap: Vec<Value> = (0..10_001)
+        .map(|i| {
+            json!({ "kind": "line", "start": [0, 0.01 * i as f64], "end": [0, 0.01 * (i + 1) as f64] })
+        })
+        .collect();
+    let error = run_err(json!({
+        "op": "sweep.path",
+        "args": { "loop": rect_loop(0.0, 0.0, 10.0, 4.0), "path": over_cap, "placement": placement() },
+    }));
+    expect_code(&error, "kernel/invalid-input", "a five-digit segment count refuses");
+    let message = error["message"].as_str().expect("message");
+    assert!(message.contains("10001"), "the message names the count: {message}");
+    assert!(message.contains("10000"), "the message names the cap: {message}");
+
+    // A 1_000-segment chain of the same shape sweeps the exact prism.
+    let within_cap: Vec<Value> = (0..1_000)
+        .map(|i| {
+            json!({ "kind": "line", "start": [0, 0.01 * i as f64], "end": [0, 0.01 * (i + 1) as f64] })
+        })
+        .collect();
+    let result = run_ok(json!({
+        "op": "sweep.path",
+        "args": { "loop": rect_loop(0.0, 0.0, 10.0, 4.0), "path": within_cap, "placement": placement() },
+    }));
+    let solid = result["solid"].as_u64().expect("solid id") as u32;
+    assert_close(volume_of(solid), 40.0 * 10.0, "the collinear chain is the Cavalieri prism");
+}
+
 // ---------------------------------------------------------------------------
 // sweep.helix — the contract's helixSweep
 // ---------------------------------------------------------------------------
@@ -699,6 +733,44 @@ fn helix_left_handed_descends() {
     assert!(
         (volume_of(solid) - expected).abs() <= 1e-7 * expected,
         "left-handed screw volume matches the same closed form"
+    );
+}
+
+#[test]
+fn helix_turns_beyond_the_cap_refuse_and_a_realistic_count_builds() {
+    // 1e6 turns: node and column allocation grows linearly in turns (≈ 4 GB
+    // per column, a ~34 GB collect on wasm32), so the battery refuses with
+    // the count, the cap, and the reason in the message.
+    let huge = run_err(json!({
+        "op": "sweep.helix",
+        "args": {
+            "loop": rect_loop(0.0, 0.0, 2.0, 1.0),
+            "spine": { "radius": 10, "pitch": 4, "turns": 1_000_000.0, "handedness": 1, "startAngle": 0 },
+            "placement": placement(),
+        },
+    }));
+    expect_code(&huge, "kernel/invalid-input", "a seven-digit turn count refuses");
+    let message = huge["message"].as_str().expect("message");
+    assert!(message.contains("10000"), "the message names the cap: {message}");
+    assert!(message.contains("1000000"), "the message names the count: {message}");
+
+    // 100 turns stays well inside the cap and builds the same closed form
+    // (extent 1 ≤ pitch 4 keeps the multiplicity integral the set volume:
+    // V = θ·A·(R̄ + ū) = 200π·2·11).
+    let result = run_ok(json!({
+        "op": "sweep.helix",
+        "args": {
+            "loop": rect_loop(0.0, 0.0, 2.0, 1.0),
+            "spine": { "radius": 10, "pitch": 4, "turns": 100.0, "handedness": 1, "startAngle": 0 },
+            "placement": placement(),
+        },
+    }));
+    let solid = result["solid"].as_u64().expect("solid id") as u32;
+    let expected = 200.0 * std::f64::consts::PI * 2.0 * 11.0;
+    let actual = volume_of(solid);
+    assert!(
+        (actual - expected).abs() <= 1e-7 * expected,
+        "100-turn screw volume: expected {expected}, got {actual}"
     );
 }
 
@@ -796,8 +868,17 @@ fn ruled_and_smooth_lofts_differ_where_the_morph_curves() {
         (smooth_volume - ruled_volume).abs() > 1e-3 * ruled_volume,
         "the smooth skin differs from the ruled morph: ruled {ruled_volume}, smooth {smooth_volume}"
     );
-    // The smooth loft of similar concentric rects stays inside the ruled
-    // envelope's volume (it cuts the corner of the ruled waist).
+    // The smooth skin interpolates the same three stations with a degree-2
+    // Bézier whose waist control sits at the mid section, so between the
+    // stations it bulges OUTSIDE the ruled envelope (the ruled morph is
+    // linear in vertex space; the skin is not): over similar concentric
+    // rects the skin's scale is s(t) = 1 + 4t − 4t², ∫s² = 43/15, and
+    // V = 400·43/15 = 3440/3 — pinned exact, above the ruled 2800/3.
+    assert_close(smooth_volume, 3440.0 / 3.0, "smooth skin volume");
+    assert!(
+        smooth_volume > ruled_volume,
+        "the smooth skin bulges outside the ruled envelope: ruled {ruled_volume}, smooth {smooth_volume}"
+    );
     assert!(smooth_volume > 0.0);
 }
 
@@ -1043,6 +1124,41 @@ fn sweep_wire_structured_error_paths() {
         "args": { "wire": 424242, "loop": rect_loop(0.0, 0.0, 10.0, 4.0), "placement": placement() },
     }));
     expect_code(&unknown, "kernel/invalid-input", "an unknown wire id is structured");
+}
+
+#[test]
+fn wire_station_count_beyond_the_cap_refuses_and_a_thousand_pass() {
+    // A collinear +z polyline of 10_001 stations (0.01 mm apart): G1-clean
+    // and self-intersection-free, but the quadratic chord battery would try
+    // ~5e7 non-adjacent pairs, so the station cap refuses first, naming the
+    // count and the cap.
+    let over_cap: Vec<Value> = (0..10_001)
+        .map(|i| json!([0.0, 0.0, 0.01 * i as f64]))
+        .collect();
+    let wire = create_wire(json!(over_cap));
+    let wire = wire["wire"].as_u64().expect("wire id") as u32;
+    let error = run_err(json!({
+        "op": "sweep.sweepWire",
+        "args": { "wire": wire, "loop": rect_loop(0.0, 0.0, 10.0, 4.0), "placement": placement() },
+    }));
+    expect_code(&error, "kernel/invalid-input", "a five-digit station count refuses");
+    let message = error["message"].as_str().expect("message");
+    assert!(message.contains("10001"), "the message names the count: {message}");
+    assert!(message.contains("10000"), "the message names the cap: {message}");
+
+    // A 1_000-station spine of the same shape sweeps the exact prism: the
+    // stations span 0.01·999 = 9.99 mm of spine (999 chords).
+    let within_cap: Vec<Value> = (0..1_000)
+        .map(|i| json!([0.0, 0.0, 0.01 * i as f64]))
+        .collect();
+    let wire = create_wire(json!(within_cap));
+    let wire = wire["wire"].as_u64().expect("wire id") as u32;
+    let result = run_ok(json!({
+        "op": "sweep.sweepWire",
+        "args": { "wire": wire, "loop": rect_loop(0.0, 0.0, 10.0, 4.0), "placement": placement() },
+    }));
+    let solid = result["solid"].as_u64().expect("solid id") as u32;
+    assert_close(volume_of(solid), 40.0 * 9.99, "the collinear spine is the Cavalieri prism");
 }
 
 #[test]

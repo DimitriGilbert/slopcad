@@ -3,7 +3,13 @@
  * in display order (the default first) with their truthful one-line
  * descriptions, the radiogroup aria contract (the configuration
  * switcher's discipline), the checked state following `value` — and
- * `onChange` firing exactly once per option pick. Plus the search-param
+ * `onChange` firing exactly once per option pick. The sr-only radios
+ * cannot paint a focus ring, so the chip LABEL wears the product's
+ * `has-[:focus-visible]` outline trio (asserted here as the className
+ * contract — jsdom does not render focus-visible); and the host's
+ * pending-focus flag is consumed exactly once per mount (focus onto the
+ * checked radio, flag cleared), so a keyed remount restores the keyboard
+ * place while a first boot never steals it. Plus the search-param
  * helpers the route and the page share: only the three bootable ids
  * pass, everything else falls back to the caller's default.
  */
@@ -82,6 +88,49 @@ describe("KernelSelector", () => {
     fireEvent.click(screen.getByTestId("kernel-option-occt"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith("occt");
+  });
+
+  it("wears the focus-visible outline trio on the chip label, not the sr-only input", () => {
+    render(<KernelSelector onChange={() => {}} value="springrep" />);
+    // The radios are sr-only, so their UA ring is clipped away: the LABEL
+    // must carry the treatment (the configuration panel's exact trio).
+    // jsdom cannot render focus-visible — a UA heuristic, not a style —
+    // so the assertable contract is the className itself.
+    for (const testId of [
+      "kernel-option-springrep",
+      "kernel-option-occt",
+      "kernel-option-manifold",
+    ]) {
+      const className = screen.getByTestId(testId).className;
+      expect(className).toContain("has-[:focus-visible]:outline-2");
+      expect(className).toContain("has-[:focus-visible]:outline-offset-1");
+      expect(className).toContain("has-[:focus-visible]:outline-(--focus)");
+    }
+  });
+
+  it("focuses the checked radio on mount only when the pending-focus flag is raised, then clears it", () => {
+    const pendingFocusRef = { current: true };
+    render(
+      <KernelSelector
+        onChange={() => {}}
+        pendingFocusRef={pendingFocusRef}
+        value="occt"
+      />,
+    );
+    expect(document.activeElement).toBe(
+      screen.getByLabelText(
+        "OpenCascade — B-rep with surface ops, IGES/.brep exchange",
+      ),
+    );
+    // Consumed exactly once: a later mount (the next switch) must not act
+    // on a stale request — and the host cleared it, not the selector's
+    // render.
+    expect(pendingFocusRef.current).toBe(false);
+  });
+
+  it("does not move focus on mount while the pending-focus flag is unset", () => {
+    render(<KernelSelector onChange={() => {}} value="springrep" />);
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

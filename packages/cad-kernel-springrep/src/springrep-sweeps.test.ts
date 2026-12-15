@@ -5,10 +5,10 @@
  * pins the analytic value at the exact tolerance — the straight prism,
  * the Pappus revolution, the planar path sweep's Cavalieri/Pappus
  * decomposition, the screw solid's `V = 2π·turns·A·(R̄ + ū)`, the
- * Cavalieri wire sweep, and the ruled loft's prism/frustum — except the
- * helix volume, judged inside the contract suite's shared curved band
- * (`CURVED_VOLUME_TOLERANCE`, the 0.05 family the declaring kernels are
- * held to; SpringRep lands at the exact anchor anyway). The structured
+ * Cavalieri wire sweep, and the ruled loft's prism/frustum — the helix
+ * too is pinned at the exact band (the native suite holds the same screw
+ * class at 1e-7 relative; the Hermite fit's deficit is orders below).
+ * The structured
  * refusals pin the contract's per-op codes: the path battery's tier
  * (`kernel/invalid-path` → `kernel/path-self-intersecting` →
  * `kernel/sweep-self-intersecting`), the revolve battery
@@ -35,17 +35,20 @@ import {
   unwrapKernelResult,
 } from "@slopcad/cad-kernel";
 import {
-  CURVED_VOLUME_TOLERANCE,
+  EXACT_BOUNDS_TOLERANCE,
   EXACT_VOLUME_TOLERANCE,
 } from "@slopcad/cad-kernel/contract-suite";
 import { describe, expect, it } from "vitest";
 
 import {
   type SpringrepCommand,
+  type SpringrepRuntime,
   createSpringrepKernel,
   createSpringrepNodeRuntime,
   executeSpringrepCommand,
+  springrepKernelFromRuntime,
 } from "./index";
+import { SPRINGREP_RUNTIME_BRAND } from "./springrep-runtime";
 
 /** The identity profile placement (the fixtures' world frame). */
 const IDENTITY_PLACEMENT: ProfilePlacementInput = {
@@ -432,12 +435,14 @@ describe("springrep sweep family (phase 2b)", () => {
     );
   });
 
-  it("helix-sweeps the suite's fixture within the shared curved band", async () => {
+  it("helix-sweeps the suite's fixture at the exact band", async () => {
     const kernel = await nodeKernel();
     // The contract suite's fixture: radius 10, pitch 4, 3 turns, the
     // meridian rectangle A = 3 mm² centred 1 mm off the spine — the
-    // screw volume V = 2π·turns·A·(R̄ + ū) = 198π, judged inside the
-    // shared curved band (SpringRep lands at the anchor exactly).
+    // screw volume V = 2π·turns·A·(R̄ + ū) = 198π, pinned at the EXACT
+    // tolerance (the native suite holds the same screw class at 1e-7
+    // relative and the Hermite fit's deficit is orders below that; the
+    // untapered bounds read straight off the spine).
     const solid = unwrapKernelResult(
       kernel.helixSweep({
         loop: MERIDIAN_LOOP,
@@ -455,12 +460,12 @@ describe("springrep sweep family (phase 2b)", () => {
     assertVolumeClose(
       unwrapKernelResult(kernel.volume(solid), "helix volume"),
       2 * Math.PI * 3 * 3 * 11,
-      CURVED_VOLUME_TOLERANCE,
+      EXACT_VOLUME_TOLERANCE,
     );
     assertBoundsEqual(
       unwrapKernelResult(kernel.bounds(solid)),
       { min: [-12, -12, -0.75], max: [12, 12, 12.75] },
-      0.05,
+      EXACT_BOUNDS_TOLERANCE,
     );
     const soup = unwrapKernelResult(kernel.tessellate(solid), "helix soup");
     assertTessellationValid(soup, {
@@ -547,6 +552,33 @@ describe("springrep sweep family (phase 2b)", () => {
       "kernel/helix-turn-overlap",
       "overlapping screw coils",
     );
+    // The MEET boundary — the equality fixture: the profile's axial extent
+    // EXACTLY equals the pitch (v ∈ [−2, 2] against pitch 4). The engine
+    // refuses meet-or-overlap ("a screw sweep's coils meet"), while the
+    // fake kernel builds it (its rule needs extent strictly beyond the
+    // pitch) — this pin holds the declared divergence at the boundary
+    // itself, not just past it.
+    const meetingLoop: ProfileExtrudeInput["loop"] = [
+      { kind: "line", start: [0, -2], end: [2, -2] },
+      { kind: "line", start: [2, -2], end: [2, 2] },
+      { kind: "line", start: [2, 2], end: [0, 2] },
+      { kind: "line", start: [0, 2], end: [0, -2] },
+    ];
+    expectKernelFailure(
+      kernel.helixSweep({
+        loop: meetingLoop,
+        spine: {
+          radius: length(10),
+          pitch: length(4),
+          turns: 2,
+          handedness: 1,
+          startAngle: angle(0),
+        },
+        placement: IDENTITY_PLACEMENT,
+      }),
+      "kernel/helix-turn-overlap",
+      "coils exactly meeting",
+    );
     // The transported profile reaching the axis (u < −R): the crossing
     // rule, generalized to the meridian transport.
     const reachingLoop: ProfileExtrudeInput["loop"] = [
@@ -569,6 +601,107 @@ describe("springrep sweep family (phase 2b)", () => {
       }),
       "kernel/profile-axis-crossing",
       "helix profile reaching the axis",
+    );
+    // The crossing fixture's FULLY-BEYOND subclass: the meridian loop's
+    // radial extent sits entirely past the axis (u ∈ [−14, −12] against
+    // the spine's radius 10). The shared battery (`helixSweepProblem`,
+    // run pre-wire exactly as the OCCT and fake adapters run it) refuses
+    // it before any wire traffic — the same structured crossing code the
+    // engine would answer, without minting a solid first.
+    const beyondLoop: ProfileExtrudeInput["loop"] = [
+      { kind: "line", start: [-14, -0.5], end: [-12, -0.5] },
+      { kind: "line", start: [-12, -0.5], end: [-12, 0.5] },
+      { kind: "line", start: [-12, 0.5], end: [-14, 0.5] },
+      { kind: "line", start: [-14, 0.5], end: [-14, -0.5] },
+    ];
+    expectKernelFailure(
+      kernel.helixSweep({
+        loop: beyondLoop,
+        spine: {
+          radius: length(10),
+          pitch: length(4),
+          turns: 2,
+          handedness: 1,
+          startAngle: angle(0),
+        },
+        placement: IDENTITY_PLACEMENT,
+      }),
+      "kernel/profile-axis-crossing",
+      "fully-beyond-axis meridian",
+    );
+  });
+
+  it("refuses extreme ellipse radii and helix turn counts pre-wire", async () => {
+    const kernel = await nodeKernel();
+    // The adapter mirrors the wrapper battery's magnitude caps (the
+    // wasm32 saturation arithmetic the Rust constants document), so the
+    // extremes are refused by the adapter's own structured batteries and
+    // never reach the wire. The helixSweep pins also fix the ORDERING:
+    // the adapter's profile magnitude battery rules before the shared
+    // `helixSweepProblem` — whose tessellation of a 1e+300 aspect ratio's
+    // chord divisions would never terminate on the host thread.
+    for (const [radiusX, radiusY] of [
+      [1e300, 1],
+      [1, 1e-300],
+    ] as const) {
+      const loop: ProfileExtrudeInput["loop"] = [
+        {
+          kind: "ellipse",
+          center: [0, 0],
+          radiusX,
+          radiusY,
+          rotation: angle(0),
+        },
+      ];
+      expectKernelFailure(
+        kernel.extrude({
+          loop,
+          height: length(5),
+          direction: 1,
+          placement: IDENTITY_PLACEMENT,
+        }),
+        "kernel/invalid-profile",
+        `ellipse aspect ratio ${String(radiusX)}/${String(radiusY)}`,
+      );
+      // The same class through helixSweep itself (not only extrude): the
+      // structured refusal names the field, the value, and the ceiling —
+      // and answers before any tessellation work can run.
+      const helix = expectKernelFailure(
+        kernel.helixSweep({
+          loop,
+          spine: {
+            radius: length(10),
+            pitch: length(4),
+            turns: 2,
+            handedness: 1,
+            startAngle: angle(0),
+          },
+          placement: IDENTITY_PLACEMENT,
+        }),
+        "kernel/invalid-profile",
+        `ellipse aspect ratio ${String(radiusX)}/${String(radiusY)}`,
+      );
+      expect(helix.message).toContain(
+        `aspect ratio ${String(
+          Math.max(radiusX / radiusY, radiusY / radiusX),
+        )}`,
+      );
+      expect(helix.message).toContain("exceeds the ceiling 1000000");
+    }
+    expectKernelFailure(
+      kernel.helixSweep({
+        loop: MERIDIAN_LOOP,
+        spine: {
+          radius: length(10),
+          pitch: length(4),
+          turns: 1_000_000,
+          handedness: 1,
+          startAngle: angle(0),
+        },
+        placement: IDENTITY_PLACEMENT,
+      }),
+      "kernel/invalid-helix",
+      "seven-digit turn count",
     );
   });
 
@@ -995,6 +1128,72 @@ describe("springrep sweep family (phase 2b)", () => {
       "kernel/unsupported-operation",
       "volume of a loft sheet",
     );
+  });
+
+  it("disposes the intermediate primitive when createSheet's patch composition fails", async () => {
+    // A wrapped runtime whose `solid.topology` answers an EMPTY snapshot:
+    // the freshly built box's `createSheet.plane.start` face cannot be
+    // found, so the composition fails on its wanted-face-not-found path
+    // AFTER the primitive was minted. The failure must be structured, and
+    // the minted arena id must not survive it — the probe re-addresses
+    // the captured id through the real seam and expects the arena's
+    // unknown-id refusal.
+    const real = await createSpringrepNodeRuntime();
+    const realGlue = real[SPRINGREP_RUNTIME_BRAND];
+    let primitiveId: number | null = null;
+    const wrapped: SpringrepRuntime = {
+      [SPRINGREP_RUNTIME_BRAND]: {
+        execute(command: string): string {
+          const request = JSON.parse(command) as { op?: unknown };
+          if (request.op === "solid.topology") {
+            return JSON.stringify({
+              ok: true,
+              result: { faces: [], edges: [], vertices: [] },
+            });
+          }
+          const answer = realGlue.execute(command);
+          if (request.op === "primitive.box" && primitiveId === null) {
+            const envelope = JSON.parse(answer) as {
+              ok?: boolean;
+              result?: { solid?: unknown };
+            };
+            const solid = envelope.result?.solid;
+            if (envelope.ok === true && typeof solid === "number") {
+              primitiveId = solid;
+            }
+          }
+          return answer;
+        },
+        version(): string {
+          return realGlue.version();
+        },
+      },
+    };
+    const kernel = springrepKernelFromRuntime(wrapped);
+    const error = expectKernelFailure(
+      kernel.createSheet({
+        kind: "plane",
+        placement: IDENTITY_PLACEMENT,
+        uMin: length(-1),
+        uMax: length(1),
+        vMin: length(-1),
+        vMax: length(1),
+      }),
+      "kernel/unsupported-operation",
+      "createSheet with an unfindable patch face",
+    );
+    expect(error.message).toContain("could not find the face named");
+    expect(primitiveId).not.toBeNull();
+    const probe = JSON.parse(
+      realGlue.execute(
+        JSON.stringify({
+          op: "measure.volume",
+          args: { solid: primitiveId },
+        }),
+      ),
+    ) as { ok?: boolean; error?: { message?: unknown } };
+    expect(probe.ok).toBe(false);
+    expect(probe.error?.message).toContain("unknown solid id");
   });
 
   it("createSheet composes the five analytic patches exactly", async () => {

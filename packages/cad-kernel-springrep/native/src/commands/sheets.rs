@@ -23,10 +23,11 @@
 //!
 //! `sheet.thicken` on a body that is NOT a sheet (faces in a solid) fails
 //! with SpringRep's own `kernel/invalid-input` — "only a sheet, faces in no
-//! solid, is thickened" — verbatim. There is no featureId on
-//! `sheet.fromFaces`/`sheet.flipped`: SpringRep's routes keep the source
-//! faces' names and take no feature parameter, so the wrapper accepts none
-//! (naming nothing is never silently dropped).
+//! solid, is thickened" — verbatim. `sheet.fromFaces` and `sheet.flipped`
+//! name no feature: SpringRep's routes keep the source faces' names and take
+//! no feature parameter, so a provided `featureId` is DECLINED with
+//! `kernel/unsupported` (exactly `step.write`'s discipline: naming nothing
+//! is never silently dropped).
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -35,21 +36,39 @@ use springrep::sheet::Corners;
 use super::insert_solid;
 use super::topology::resolved_faces;
 use crate::arena::Arena;
-use crate::error::KernelError;
+use crate::error::{KernelError, codes};
 use crate::protocol::parse_args;
 
 /// `sheet.fromFaces`'s input: the source solid and the faces to copy as
 /// topology-snapshot ordinals (at least one, no duplicates — SpringRep's
-/// own battery answers the same refusals).
+/// own battery answers the same refusals), plus the declined `featureId`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FromFacesArgs {
     solid: u32,
     faces: Vec<i64>,
+    #[serde(default, rename = "featureId")]
+    feature_id: Option<String>,
+}
+
+/// The featureless ops' shared decline: a provided `featureId` is refused
+/// with `kernel/unsupported`, `step.write`'s exact pattern — the op's
+/// routes keep the names the faces already carry, so naming nothing is
+/// never silently dropped.
+fn decline_feature_id(op: &str, feature: &str) -> KernelError {
+    KernelError::new(
+        codes::UNSUPPORTED,
+        format!(
+            "{op} names no feature: the faces keep the names they carry and the route takes no feature parameter, not by featureId {feature:?}"
+        ),
+    )
 }
 
 pub fn from_faces(arena: &mut Arena, args: &Value) -> Result<Value, KernelError> {
     let args: FromFacesArgs = parse_args(args)?;
+    if let Some(feature) = &args.feature_id {
+        return Err(decline_feature_id("sheet.fromFaces", feature));
+    }
     let brep = arena.get(args.solid)?;
     let face_ids = resolved_faces(brep, &args.faces)?;
     let sheet = springrep::sheet::from_faces(brep, &face_ids)?;
@@ -106,14 +125,20 @@ fn side_thickness(name: &str, value: f64) -> Result<f64, KernelError> {
     Ok(value)
 }
 
-/// `sheet.flipped`'s input: the sheet handle.
+/// `sheet.flipped`'s input: the sheet handle, plus the declined
+/// `featureId`.
 #[derive(Deserialize)]
 struct FlippedArgs {
     sheet: u32,
+    #[serde(default, rename = "featureId")]
+    feature_id: Option<String>,
 }
 
 pub fn flipped(arena: &mut Arena, args: &Value) -> Result<Value, KernelError> {
     let args: FlippedArgs = parse_args(args)?;
+    if let Some(feature) = &args.feature_id {
+        return Err(decline_feature_id("sheet.flipped", feature));
+    }
     let sheet = arena.get(args.sheet)?;
     let turned = springrep::sheet::flipped(sheet)?;
     insert_solid(arena, turned)

@@ -1070,9 +1070,10 @@ export interface HelixSpineInput {
  * - SpringRep: the exact screw solid — the engine's screw sweep carries
  *   the transported profile natively, so the volume is the closed form
  *   above EXACTLY (exact B-rep, no station band) with exact untapered
- *   bounds. The refusals are engine-native: OVERLAPPING turns decline
- *   `kernel/helix-turn-overlap` (the wrapper refuses a screw whose coils
- *   meet — the fake kernel's subset discipline), and an axis-TOUCHING
+ *   bounds. The refusals are engine-native: MEET-OR-OVERLAPPING turns
+ *   decline `kernel/helix-turn-overlap` (the wrapper refuses a screw
+ *   whose coils meet OR overlap — the fake kernel's subset discipline),
+ *   and an axis-TOUCHING
  *   profile declines `kernel/profile-axis-crossing` (the wrapper's screw
  *   battery refuses the reaching class; the per-kernel narrowing of the
  *   contract's touching-legal rule is declared through the suite's

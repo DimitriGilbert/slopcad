@@ -257,7 +257,9 @@ export function springrepSnapshot(
   // Edges: the sorted multiset of the adjacent faces' renderings. One
   // unnamed adjacent face leaves the edge unnamed — a partial derivation
   // would mint a name no rebuild can reproduce (it would silently drop
-  // the unnamed neighbour's contribution).
+  // the unnamed neighbour's contribution) — and an edge with NO adjacent
+  // faces is unnamed the same way (an empty-string identity would be a
+  // fabricated name, the OCCT twin's `base === ""` guard).
   const edgeBases: (string | null)[] = topology.edges.map((edge) => {
     const tokens: FaceToken[] = [];
     for (const faceOrdinal of edge.faces) {
@@ -265,6 +267,7 @@ export function springrepSnapshot(
       if (token === null) return null;
       tokens.push(token);
     }
+    if (tokens.length === 0) return null;
     return tokens.sort().join("|");
   });
   // Vertices: the sorted set of the adjacent faces' renderings, the
