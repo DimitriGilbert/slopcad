@@ -22,8 +22,11 @@ import { threadId as testThreadId } from "node:worker_threads";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createBodyId, length } from "@slopcad/cad-core";
 import { EXACT_VOLUME_TOLERANCE } from "@slopcad/cad-kernel/contract-suite";
-import { WORKER_PROTOCOL_ERROR_CODES } from "@slopcad/cad-kernel";
-import type { Tessellation, WorkerClient } from "@slopcad/cad-kernel";
+import {
+  WORKER_PROTOCOL_ERROR_CODES,
+  assertTessellationValid,
+} from "@slopcad/cad-kernel";
+import type { WorkerClient } from "@slopcad/cad-kernel";
 
 import {
   createNodeSpringrepWorkerChannel,
@@ -47,18 +50,6 @@ beforeAll(() => {
 afterAll(async () => {
   await channel.close();
 });
-
-/** Asserts the wire tessellation is a structurally valid indexed mesh. */
-function assertValidTessellation(tessellation: Tessellation): void {
-  expect(tessellation.indices.length).toBeGreaterThan(0);
-  expect(tessellation.indices.length % 3).toBe(0);
-  expect(tessellation.positions.length % 3).toBe(0);
-  const vertexCount = tessellation.positions.length / 3;
-  for (const index of tessellation.indices) {
-    expect(index).toBeGreaterThanOrEqual(0);
-    expect(index).toBeLessThan(vertexCount);
-  }
-}
 
 describe("the springrep worker over a real node worker channel", () => {
   it("hosts the kernel on a real worker thread, not the caller's, and round-trips a body", async () => {
@@ -97,7 +88,12 @@ describe("the springrep worker over a real node worker channel", () => {
     const tessellated = await client.request("solid.tessellate", {
       solid: box.solid,
     });
-    assertValidTessellation(tessellated.tessellation);
+    // The shared validator (the same `wasm-smoke.test.ts` applies): finite
+    // coordinates, integer in-range indices, and the structural rules —
+    // the full contract-validity bar, not a local subset.
+    assertTessellationValid(tessellated.tessellation, {
+      bounds: { min: [0, 0, 0], max: [30, 20, 10] },
+    });
   }, 30_000);
 
   it("addresses a blend through a topology snapshot pulled over the same channel", async () => {
